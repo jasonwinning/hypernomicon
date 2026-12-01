@@ -936,6 +936,8 @@ public abstract class AbstractHyperDB
   {
     if (isLoaded() == false) return false;
 
+    nullSwitch(bibLibrary, LibraryWrapper::stopSyncAndWait);  // The library and its works must not be written while a sync changes them
+
     if (checkChecksums() == false) return false;
 
     HyperTask task = new HyperTask("SaveAllToXML", SAVING_XML_FILES_MESSAGE) { @Override protected void call() throws CancelledTaskException, HyperDataException
@@ -1522,6 +1524,8 @@ public abstract class AbstractHyperDB
   public void unlinkBibLibrary()
   {
     if (bibLibrary == null) return;
+
+    bibLibrary.stopAndWait();
 
     boolean startWatcher = nullSwitch(getFolderTreeWatcher(), false, FolderTreeWatcher::stop);
 
@@ -2755,6 +2759,8 @@ public abstract class AbstractHyperDB
   public void close(Set<RecordType> datasetsToKeep) throws HDB_UnrecoverableInternalError
   {
     boolean bringOnline = datasetsToKeep != null; // Datasets remain online through process of creating a new database
+
+    nullSwitch(bibLibrary, LibraryWrapper::stopAndWait);  // A sync must not go on changing entries and works while they are cleared
 
     nullSwitch(getFolderTreeWatcher(), FolderTreeWatcher::stop);
 

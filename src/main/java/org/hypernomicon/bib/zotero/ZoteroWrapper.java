@@ -317,7 +317,7 @@ public final class ZoteroWrapper extends LibraryWrapper<ZoteroItem, ZoteroCollec
     while (time.isAfter(Instant.now()))
     {
       sleepForMillis(30);
-      HyperTask.throwExceptionIfCancelled(syncTask);
+      HyperTask.throwExceptionIfCancelled(serverTask);
     }
   }
 
@@ -355,7 +355,7 @@ public final class ZoteroWrapper extends LibraryWrapper<ZoteroItem, ZoteroCollec
     }
     catch (SocketException e)
     {
-      HyperTask.throwExceptionIfCancelled(syncTask);
+      HyperTask.throwExceptionIfCancelled(serverTask);
       throw e;
     }
 
@@ -381,7 +381,7 @@ public final class ZoteroWrapper extends LibraryWrapper<ZoteroItem, ZoteroCollec
       });
     }
 
-    HyperTask.throwExceptionIfCancelled(syncTask);
+    HyperTask.throwExceptionIfCancelled(serverTask);
 
     return jsonArray;
   }
@@ -499,6 +499,16 @@ public final class ZoteroWrapper extends LibraryWrapper<ZoteroItem, ZoteroCollec
 
   @Override public SyncTask createNewSyncTask(String message) throws HyperDataException
   {
+    prepareAuthKeys();
+
+    return createNewSyncTaskInt(message);
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  private void prepareAuthKeys() throws HyperDataException
+  {
     if (strNotNullOrBlank(userID) && BibAuthKeys.isEmpty(authKeys))
     {
       authKeys = ZoteroAuthKeys.loadFromKeyring(userID);
@@ -507,14 +517,43 @@ public final class ZoteroWrapper extends LibraryWrapper<ZoteroItem, ZoteroCollec
     }
     else
       BibAuthKeys.saveToKeyringIfUnsaved(authKeys, userID);
-
-    return createNewSyncTaskInt(message);
   }
 
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
-  private SyncTask createNewSyncTaskInt(String message) { return syncTask = new SyncTask(message)
+  /**
+   * Makes the request a sync starts with when nothing was changed here: the library version in the response
+   * says whether anything changed on the server since the version this library was last brought up to.
+   */
+  @Override public RemoteCheckTask createRemoteCheckTask() throws HyperDataException
+  {
+    prepareAuthKeys();
+
+    return setServerTask(new RemoteCheckTask(keyToAllEntry.values()) { @Override protected void checkServer() throws CancelledTaskException, HyperDataException
+    {
+      try
+      {
+        doReadCommand(ZoteroCmd.readChangedCollVersions, "", "");
+      }
+      catch (UnsupportedOperationException | IOException | ParseException e)
+      {
+        throw new HyperDataException(syncErrorMessage(e), e);
+      }
+
+      // After any other response the sync ends without changing anything; see its first call to getRemoteUpdates
+
+      int statusCode = jsonClient.getStatusCode();
+
+      if (((statusCode == SC_OK) || (statusCode == SC_NOT_MODIFIED)) && (onlineLibVersion > offlineLibVersion))
+        setRemoteChangesFound();
+    }});
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  private SyncTask createNewSyncTaskInt(String message) { return setServerTask(new SyncTask(message)
   {
     @Override public void call() throws CancelledTaskException, HyperDataException
     {
@@ -645,7 +684,7 @@ public final class ZoteroWrapper extends LibraryWrapper<ZoteroItem, ZoteroCollec
       int statusCode = SC_OK;
       JsonArray jArr = new JsonArray();
 
-      while ((uploadQueue.size() > 0) && (statusCode == SC_OK) && ((syncTask == null) || (syncTask.isCancelled() == false)))
+      while ((uploadQueue.size() > 0) && (statusCode == SC_OK) && ((serverTask == null) || (serverTask.isCancelled() == false)))
       {
         jArr.clear();
 
@@ -825,7 +864,7 @@ public final class ZoteroWrapper extends LibraryWrapper<ZoteroItem, ZoteroCollec
       return (jsonClient.getStatusCode() == SC_OK) || (jsonClient.getStatusCode() == SC_NOT_MODIFIED);
     }
 
-  }; }
+  }); }
 
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------

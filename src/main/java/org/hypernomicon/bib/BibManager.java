@@ -46,8 +46,7 @@ import org.controlsfx.control.textfield.TextFields;
 import org.hypernomicon.bib.BibEntry.BibEntryRelation;
 import org.hypernomicon.bib.BibEntry.RelatedBibEntry;
 import org.hypernomicon.bib.CollectionTree.BibCollectionType;
-import org.hypernomicon.bib.LibraryWrapper.LibraryType;
-import org.hypernomicon.bib.LibraryWrapper.SyncTask;
+import org.hypernomicon.bib.LibraryWrapper.*;
 import org.hypernomicon.bib.data.BibDataRetriever;
 import org.hypernomicon.bib.data.EntryType;
 import org.hypernomicon.dialogs.SelectWorkDlgCtrlr;
@@ -121,7 +120,6 @@ public final class BibManager extends NonmodalWindow
 
   private LibraryWrapper<? extends BibEntry<?, ?>, ? extends BibCollection> libraryWrapper = null;
   private BibDataRetriever bibDataRetriever = null;
-  private SyncTask syncTask = null;
 
 //---------------------------------------------------------------------------
 
@@ -132,6 +130,8 @@ public final class BibManager extends NonmodalWindow
 
   private static void viewInRefMgr(BibEntry<?, ?> entry) { openWebLink(entry.getURLtoViewEntryInRefMgr()); }
   public  static void close(boolean exitingApp)          { close(instance, exitingApp); }
+
+  private static boolean isStillLinked(LibraryWrapper<?, ?> library) { return db.isOnline() && (db.getBibLibrary() == library); }
 
 //---------------------------------------------------------------------------
 
@@ -426,6 +426,13 @@ public final class BibManager extends NonmodalWindow
     instance.doSync(true);
   }
 
+  /**
+   * A sync changes entries and the works linked to them, so it runs behind a progress window, which keeps
+   * anything else from changing them meanwhile or saving them half synced. Most syncs have nothing to do,
+   * though, and finding out whether this one does (changes made here first, then a request to the server)
+   * changes nothing, so that runs in the background with the Sync button spinning, and the window opens only
+   * for a sync with something to do.
+   */
   private void doSync(boolean alwaysSaveDB)
   {
     if (ui.cantSaveRecord()) return;
@@ -434,9 +441,12 @@ public final class BibManager extends NonmodalWindow
 
     stop();
 
+    LibraryWrapper<?, ?> library = libraryWrapper;
+    RemoteCheckTask checkTask;
+
     try
     {
-      syncTask = libraryWrapper.createNewSyncTask("Syncing...");
+      checkTask = library.createRemoteCheckTask();
     }
     catch (HyperDataException e)
     {
@@ -459,7 +469,7 @@ public final class BibManager extends NonmodalWindow
 
     btnStop.setDisable(false);
 
-    syncTask.addDoneHandler(state ->
+    checkTask.addDoneHandler(state ->
     {
       stop();
       seqT.stop();
@@ -469,29 +479,96 @@ public final class BibManager extends NonmodalWindow
       iv1.setFitHeight(16);
       btnSync.setGraphic(iv1);
 
-      // A sync that failed has already been reported by HyperTask.InnerTask.failed(), and one that was
-      // cancelled needs no popup. Either way the library is only partly synced, so the status bar must
-      // not say that it was; what did change is still shown and saved.
+      // A check that failed has already been reported by HyperTask.InnerTask.failed(). One that was cancelled
+      // was stopped on purpose, by the Stop button or because the database is closing, so nothing follows it.
 
-      boolean changed = syncTask.getChanged(),
-              synced  = (state == State.SUCCEEDED);
-      syncTask = null;
-
-      if (changed)
+      switch (state)
       {
-        collTree.refresh(libraryWrapper.getKeyToColl());
-        refresh();
+        case SUCCEEDED ->
+        {
+          if (checkTask.changesFound())
+            runWhenIdleAndStillLinked(library, () -> syncBehindProgressWindow(library, alwaysSaveDB));
+          else if (alwaysSaveDB)
+            runWhenIdleAndStillLinked(library, () -> ui.saveAllToXML(true, true, true, false));
+          else if (isStillLinked(library))
+            ui.updateSavedStatus(false, true);
+        }
 
-        ui.update();
+        case FAILED ->
+        {
+          if (alwaysSaveDB)
+            runWhenIdleAndStillLinked(library, () -> ui.saveAllToXML(true, true, false, false));
+        }
+
+        default -> { }
       }
-
-      if (alwaysSaveDB || changed)
-        ui.saveAllToXML(true, true, synced, false);
-      else if (synced)
-        ui.updateSavedStatus(false, true);
     });
 
-    syncTask.startWithNewThread(true);
+    checkTask.startWithNewThread(true);
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  private void syncBehindProgressWindow(LibraryWrapper<?, ?> library, boolean alwaysSaveDB)
+  {
+    if (ui.cantSaveRecord()) return;
+
+    SyncTask syncTask;
+
+    try
+    {
+      syncTask = library.createNewSyncTask("Syncing...");
+    }
+    catch (HyperDataException e)
+    {
+      errorPopup(LibraryWrapper.syncErrorMessage(e));
+      return;
+    }
+
+    State state = syncTask.runWithProgressDialog();
+
+    // Only code that runs while the window is up, such as a shutdown requested from another computer, can
+    // close the database or unlink the library meanwhile; either one stops the sync first
+
+    if (isStillLinked(library) == false) return;
+
+    // A sync that failed has already been reported by HyperTask.InnerTask.failed(), and one that was
+    // cancelled needs no popup. Either way the library is only partly synced, so the status bar must
+    // not say that it was; what did change is still shown and saved.
+
+    boolean changed = syncTask.getChanged(),
+            synced  = (state == State.SUCCEEDED);
+
+    if (changed)
+    {
+      collTree.refresh(library.getKeyToColl());
+      refresh();
+
+      ui.update();
+    }
+
+    if (alwaysSaveDB || changed)
+      ui.saveAllToXML(true, true, synced, false);
+    else if (synced)
+      ui.updateSavedStatus(false, true);
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /**
+   * Runs the action once the FX thread is idle (see {@link MainCtrlr#runWhenIdle}), so that a sync or a save that
+   * follows a check for remote changes waits its turn instead of starting in the middle of a dialog or a save
+   * opened meanwhile. By then the database may have been closed or the library unlinked, and then nothing runs.
+   */
+  private static void runWhenIdleAndStillLinked(LibraryWrapper<?, ?> library, Runnable action)
+  {
+    ui.runWhenIdle(() ->
+    {
+      if (isStillLinked(library))
+        action.run();
+    });
   }
 
 //---------------------------------------------------------------------------
@@ -937,6 +1014,8 @@ public final class BibManager extends NonmodalWindow
 
   public void syncWithModalPopup()
   {
+    SyncTask syncTask;
+
     try
     {
       syncTask = libraryWrapper.createNewSyncTask("Downloading library data...");
@@ -949,13 +1028,22 @@ public final class BibManager extends NonmodalWindow
 
     syncTask.startWithNewThread();  // Start before calling runWithProgressDialog because we want to cancel it by calling LibraryWrapper.stop()
 
-    syncTask.runWithProgressDialog();
+    State state = syncTask.runWithProgressDialog();
 
     libraryWrapper.stop();
 
     syncTask.cancelAndWait();
 
     rebuildCollectionTree();
+
+    // Saved at once, as after a sync started with the Sync button. After Re-Establish Access the sync may have
+    // uploaded entries created here, and until a save records the keys the server gave them, a crash would
+    // leave them new here, so the next sync would create them on the server again. After a first link there
+    // is nothing to upload, but the save keeps the link and the library just downloaded. A setting that the
+    // Settings dialog, still open, applies only when it closes is saved by the next save.
+
+    if (syncTask.getChanged())
+      ui.saveAllToXML(true, true, state == State.SUCCEEDED, false);
   }
 
 //---------------------------------------------------------------------------

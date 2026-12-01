@@ -222,8 +222,20 @@ public final class MendeleyWrapper extends LibraryWrapper<MendeleyDocument, Mend
    */
   private record PagedResponse(JsonArray data, String nextUrl, Instant serverTime) {}
 
-  /** The merged pages of a read, and the server's stamp on the first of them (see {@link PagedResponse}). */
-  private record ReadResponse(JsonArray data, Instant serverTime) {}
+  /**
+   * The merged pages of a read, the server's stamp on the first of them (see {@link PagedResponse}), and whether
+   * the server has more pages that were not read, as it can only for a read of the first page alone.
+   */
+  record ReadResponse(JsonArray data, Instant serverTime, boolean morePages) {}
+
+  /**
+   * What a check for remote changes compares the server's answers with, read on the FX thread when the check is
+   * created: the modification time on the server of each entry and folder as last brought here, and the keys of
+   * the entries in the trash.
+   */
+  record LocalState(Map<String, Instant> entryModifiedTimes, Set<String> trashKeys, Map<String, Instant> folderModifiedTimes) {}
+
+  private record ReadRequest(String url, String mediaType) {}
 
   private PagedResponse doHttpRequest(String url, HttpRequestType requestType, String jsonData, String mediaType) throws IOException, UnsupportedOperationException, ParseException, CancelledTaskException
   {
@@ -232,7 +244,7 @@ public final class MendeleyWrapper extends LibraryWrapper<MendeleyDocument, Mend
 
   private PagedResponse doHttpRequest(String url, HttpRequestType requestType, String jsonData, String mediaType, Instant ifUnmodifiedSince) throws UnsupportedOperationException, ParseException, CancelledTaskException, IOException
   {
-    HyperTask.throwExceptionIfCancelled(syncTask);
+    HyperTask.throwExceptionIfCancelled(serverTask);
 
     HttpRequest.Builder rb = AsyncHttpClient.requestBuilder(url)
       .header(HttpHeader.Authorization.toString(), "Bearer " + MendeleyAuthKeys.getAccessToken(authKeys));
@@ -267,7 +279,7 @@ public final class MendeleyWrapper extends LibraryWrapper<MendeleyDocument, Mend
     }
     catch (SocketException e)
     {
-      if ((syncTask != null) && syncTask.isCancelled())
+      if ((serverTask != null) && serverTask.isCancelled())
         throw new CancelledTaskException();
 
       throw e;
@@ -292,7 +304,7 @@ public final class MendeleyWrapper extends LibraryWrapper<MendeleyDocument, Mend
       });
     }
 
-    HyperTask.throwExceptionIfCancelled(syncTask);
+    HyperTask.throwExceptionIfCancelled(serverTask);
 
     if ((jsonClient.getStatusCode() == SC_BAD_REQUEST)  ||
         (jsonClient.getStatusCode() == SC_UNAUTHORIZED) ||
@@ -329,7 +341,7 @@ public final class MendeleyWrapper extends LibraryWrapper<MendeleyDocument, Mend
       }
     }
 
-    HyperTask.throwExceptionIfCancelled(syncTask);
+    HyperTask.throwExceptionIfCancelled(serverTask);
 
     return new PagedResponse(jsonArray, nextUrl[0], serverTime);
   }
@@ -338,6 +350,16 @@ public final class MendeleyWrapper extends LibraryWrapper<MendeleyDocument, Mend
 //---------------------------------------------------------------------------
 
   @Override public SyncTask createNewSyncTask(String message) throws HyperDataException
+  {
+    prepareAuthKeys();
+
+    return createNewSyncTaskInt(message);
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  private void prepareAuthKeys() throws HyperDataException
   {
     if (strNullOrBlank(userID))
       getProfileInfoFromServer();
@@ -350,14 +372,48 @@ public final class MendeleyWrapper extends LibraryWrapper<MendeleyDocument, Mend
     }
     else
       BibAuthKeys.saveToKeyringIfUnsaved(authKeys, userID);
-
-    return createNewSyncTaskInt(message);
   }
 
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
-  private SyncTask createNewSyncTaskInt(String message) { return syncTask = new SyncTask(message) { @Override public void call() throws CancelledTaskException, HyperDataException
+  /**
+   * Mendeley has no library version to compare, so this makes the reads a sync starts with, one page of each,
+   * and compares them with this library by the rules the sync applies to them: the documents deleted, changed
+   * and trashed since the last sync, then the folders. It stops at the first change it finds.
+   */
+  @Override public RemoteCheckTask createRemoteCheckTask() throws HyperDataException
+  {
+    prepareAuthKeys();
+
+    Map<String, Instant> entryModifiedTimes = new HashMap<>(), folderModifiedTimes = new HashMap<>();
+
+    keyToAllEntry.forEach((key, document) -> entryModifiedTimes .put(key, document.lastModifiedOnServer()));
+    keyToColl    .forEach((key, folder  ) -> folderModifiedTimes.put(key, folder  .lastModifiedOnServer()));
+
+    LocalState localState = new LocalState(entryModifiedTimes, Set.copyOf(keyToTrashEntry.keySet()), folderModifiedTimes);
+
+    return setServerTask(new RemoteCheckTask(keyToAllEntry.values()) { @Override protected void checkServer() throws CancelledTaskException, HyperDataException
+    {
+      try
+      {
+        if (deletionsShowChange(doReadCommand(MendeleyCmd.readDeletedDocuments, true ),        localState) ||
+            documentsShowChange(doReadCommand(MendeleyCmd.readDocuments       , true ),        localState) ||
+            trashShowsChange   (doReadCommand(MendeleyCmd.readTrash           , true ),        localState) ||
+            foldersShowChange  (doReadCommand(MendeleyCmd.readFolders         , false).data(), localState))
+          setRemoteChangesFound();
+      }
+      catch (UnsupportedOperationException | IOException | ParseException e)
+      {
+        throw new HyperDataException(syncErrorMessage(e), e);
+      }
+    }});
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  private SyncTask createNewSyncTaskInt(String message) { return setServerTask(new SyncTask(message) { @Override public void call() throws CancelledTaskException, HyperDataException
   {
 
 //---------------------------------------------------------------------------
@@ -376,7 +432,7 @@ public final class MendeleyWrapper extends LibraryWrapper<MendeleyDocument, Mend
         Map<String, JsonObj> remoteChangeIDtoObj = new HashMap<>();
 
         nonTrashedIDs.clear();
-        ReadResponse documents = doReadCommand(MendeleyCmd.readDocuments);
+        ReadResponse documents = doReadCommand(MendeleyCmd.readDocuments, false);
 
         // The next sync resumes from the server's own clock as of this first read (see SYNC_TIME_MARGIN_SECONDS),
         // so a document modified on the server while the reads below are in progress is read next time instead
@@ -395,7 +451,7 @@ public final class MendeleyWrapper extends LibraryWrapper<MendeleyDocument, Mend
 // ------------------------------------------------------------------------------------------------------------------
 
         trashedIDs.clear();
-        doReadCommand(MendeleyCmd.readTrash).data().getObjs().forEach(jObj ->
+        doReadCommand(MendeleyCmd.readTrash, false).data().getObjs().forEach(jObj ->
         {
           String entryKey = jObj.getStrSafe("id");
           remoteChangeIDtoObj.put(entryKey, jObj);
@@ -405,7 +461,7 @@ public final class MendeleyWrapper extends LibraryWrapper<MendeleyDocument, Mend
 // Get list of remotely deleted documents ---------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------------------------
 
-        JsonArray remoteDeletions = doReadCommand(MendeleyCmd.readDeletedDocuments).data();
+        JsonArray remoteDeletions = doReadCommand(MendeleyCmd.readDeletedDocuments, false).data();
 
 // Locally delete remotely deleted documents ------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------------------------
@@ -562,7 +618,7 @@ public final class MendeleyWrapper extends LibraryWrapper<MendeleyDocument, Mend
 // ------------------------------------------------------------------------------------------------------------------
 
       Map<String, JsonObj> remoteFolderIDtoObj = new HashMap<>();
-      doReadCommand(MendeleyCmd.readFolders).data().getObjs().forEach(jObj -> remoteFolderIDtoObj.put(jObj.getStrSafe("id"), jObj));
+      doReadCommand(MendeleyCmd.readFolders, false).data().getObjs().forEach(jObj -> remoteFolderIDtoObj.put(jObj.getStrSafe("id"), jObj));
 
 // Delete local folders not on list ---------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------------------------
@@ -631,12 +687,124 @@ public final class MendeleyWrapper extends LibraryWrapper<MendeleyDocument, Mend
     {
       throw new HyperDataException(syncErrorMessage(e), e);
     }
-  } }; }
+  } }); }
 
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
-  private ReadResponse doReadCommand(MendeleyCmd command) throws CancelledTaskException, UnsupportedOperationException, IOException, ParseException
+  /**
+   * Reads every page of a command's response and merges them, or with {@code firstPageOnly}, reads the first page
+   * and records whether the server has more.
+   */
+  private ReadResponse doReadCommand(MendeleyCmd command, boolean firstPageOnly) throws CancelledTaskException, UnsupportedOperationException, IOException, ParseException
+  {
+    ReadRequest request = readRequest(command);
+
+    PagedResponse response = doHttpRequest(request.url(), HttpRequestType.get, null, request.mediaType());
+    JsonArray jsonArray = nullSwitch(response.data(), new JsonArray());
+    Instant serverTime = response.serverTime();
+
+    while ((firstPageOnly == false) && (response.nextUrl() != null))
+    {
+      response = doHttpRequest(response.nextUrl(), HttpRequestType.get, null, request.mediaType());
+      response.data().getObjs().forEach(jsonArray::add);
+    }
+
+    return switch (jsonClient.getStatusCode())
+    {
+      case SC_OK,
+           SC_NOT_MODIFIED,
+           SC_PRECONDITION_FAILED ->
+
+        new ReadResponse(jsonArray, serverTime, response.nextUrl() != null);
+
+      default ->
+
+        throwResponseException(jsonArray, "");
+    };
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /**
+   * Whether a sync would delete an entry here because the server deleted it. Like the other rules for a check
+   * for remote changes, a page that is not the last counts as a change, and the rest of the read is not made.
+   */
+  static boolean deletionsShowChange(ReadResponse firstPage, LocalState localState)
+  {
+    return firstPage.morePages() || firstPage.data().objStream().anyMatch(jObj -> localState.entryModifiedTimes().containsKey(jObj.getStrSafe("id")));
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /**
+   * Whether a sync would change an entry here from the documents changed on the server outside the trash: one
+   * that is new here or changed there since it was last brought here, or one that is in the trash here.
+   */
+  static boolean documentsShowChange(ReadResponse firstPage, LocalState localState)
+  {
+    return firstPage.morePages() || firstPage.data().objStream().anyMatch(jObj ->
+      localState.trashKeys().contains(jObj.getStrSafe("id")) || isNewerThanHere(jObj, localState));
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /**
+   * Whether a sync would change an entry here from the documents changed on the server in the trash: one that is
+   * new here or changed there since it was last brought here, or one that is not in the trash here.
+   */
+  static boolean trashShowsChange(ReadResponse firstPage, LocalState localState)
+  {
+    return firstPage.morePages() || firstPage.data().objStream().anyMatch(jObj ->
+      (localState.trashKeys().contains(jObj.getStrSafe("id")) == false) || isNewerThanHere(jObj, localState));
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /**
+   * The sync's filter on a changed document's modification time: a document read again because the read starts
+   * a little before the last sync (see {@link #SYNC_TIME_MARGIN_SECONDS}) is not newer than the one here.
+   */
+  private static boolean isNewerThanHere(JsonObj jObj, LocalState localState)
+  {
+    Instant modifiedHere = localState.entryModifiedTimes().get(jObj.getStrSafe("id"));
+
+    return (modifiedHere == null) || modifiedHere.isBefore(getSyncInstantFromJsonStr(jObj.getStr(Document_Last_Modified_JSON_Key)));
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /**
+   * Whether a sync would change the folders here: a folder on the server that is new here or changed there since
+   * it was last brought here, or a folder here that the server no longer has.
+   */
+  static boolean foldersShowChange(JsonArray folders, LocalState localState)
+  {
+    Set<String> remoteKeys = new HashSet<>();
+
+    for (JsonObj jObj : folders.getObjs())
+    {
+      String key = jObj.getStrSafe("id");
+      Instant modifiedHere = localState.folderModifiedTimes().get(key);
+
+      if ((modifiedHere == null) || modifiedHere.isBefore(getSyncInstantFromJsonStr(jObj.getStr(Folder_Last_Modified_JSON_Key))))
+        return true;
+
+      remoteKeys.add(key);
+    }
+
+    return remoteKeys.containsAll(localState.folderModifiedTimes().keySet()) == false;
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  private ReadRequest readRequest(MendeleyCmd command)
   {
     String url = "https://api.mendeley.com/";
 
@@ -673,28 +841,7 @@ public final class MendeleyWrapper extends LibraryWrapper<MendeleyDocument, Mend
       }
     };
 
-    PagedResponse response = doHttpRequest(url, HttpRequestType.get, null, mediaType);
-    JsonArray jsonArray = response.data();
-    Instant serverTime = response.serverTime();
-
-    while (response.nextUrl() != null)
-    {
-      response = doHttpRequest(response.nextUrl(), HttpRequestType.get, null, mediaType);
-      response.data().getObjs().forEach(jsonArray::add);
-    }
-
-    return switch (jsonClient.getStatusCode())
-    {
-      case SC_OK,
-           SC_NOT_MODIFIED,
-           SC_PRECONDITION_FAILED ->
-
-        new ReadResponse(jsonArray, serverTime);
-
-      default ->
-
-        throwResponseException(jsonArray, "");
-    };
+    return new ReadRequest(url, mediaType);
   }
 
 //---------------------------------------------------------------------------
@@ -822,7 +969,7 @@ public final class MendeleyWrapper extends LibraryWrapper<MendeleyDocument, Mend
   {
     try
     {
-      JsonObj profile = doReadCommand(MendeleyCmd.readProfile).data().getObj(0);
+      JsonObj profile = doReadCommand(MendeleyCmd.readProfile, false).data().getObj(0);
 
       userName = profile.getStrSafe("email");
 

@@ -29,6 +29,7 @@ import org.hypernomicon.HyperTask;
 import org.hypernomicon.bib.auth.BibAuthKeys;
 import org.hypernomicon.bib.data.EntryType;
 import org.hypernomicon.dialogs.workMerge.MergeWorksDlgCtrlr;
+import org.hypernomicon.model.Exceptions.CancelledTaskException;
 import org.hypernomicon.model.Exceptions.HyperDataException;
 import org.hypernomicon.model.items.Ternary;
 import org.hypernomicon.model.records.HDT_Work;
@@ -95,13 +96,93 @@ public abstract class LibraryWrapper<BibEntry_T extends BibEntry<BibEntry_T, Bib
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
+  /**
+   * Finds out whether a sync has anything to do, so that one with nothing to do needs no progress window: first
+   * whether any entry has changes made here, which needs no request, then whether the library changed on the
+   * server since the last sync. It changes nothing, so it can run while the rest of the program goes on; a sync
+   * that has something to do changes entries and the works linked to them, so it runs behind a progress window
+   * instead. The entries it looks at, and whatever else a subclass measures the server's answer against, are read
+   * when the task is created, on the FX thread.
+   */
+  public abstract static class RemoteCheckTask extends HyperTask
+  {
+    private final List<BibEntity> entries;
+    private volatile boolean changesFound = false;
+
+    protected RemoteCheckTask(Collection<? extends BibEntity> entries)
+    {
+      super("CheckReferenceLibrary", "Checking for changes...", false);
+
+      this.entries = List.copyOf(entries);
+    }
+
+    /** Asks the server whether the library changed there; calls {@link #setRemoteChangesFound} if it did. */
+    protected abstract void checkServer() throws CancelledTaskException, HyperDataException;
+
+    protected final void setRemoteChangesFound() { changesFound = true; }
+
+    /**
+     * Whether a sync has something to do: changes made here, or changes on the server that it would bring here.
+     * Meaningful only once the task has succeeded. A change it cannot rule out counts as one, so that a sync is
+     * never skipped wrongly.
+     */
+    public final boolean changesFound() { return changesFound; }
+
+    @Override protected final void call() throws CancelledTaskException, HyperDataException
+    {
+      if (anyEntryHasLocalChanges())
+        changesFound = true;
+      else
+        checkServer();
+    }
+
+  //---------------------------------------------------------------------------
+
+    /**
+     * Whether any of the entries has changes made here that the server does not have yet. Comparing every field
+     * of every entry with its backup copy takes long enough that it would hold up the interface, so it runs on
+     * the task's thread while the program goes on. An edit made meanwhile may be missed, and the next sync
+     * uploads it; one that clashes with the comparison counts as a change, so that the sync runs rather than
+     * being skipped.
+     */
+    private boolean anyEntryHasLocalChanges() throws CancelledTaskException
+    {
+      try
+      {
+        for (BibEntity entry : entries)
+        {
+          throwExceptionIfCancelled(this);
+
+          if (entry.isSynced() == false)
+            return true;
+        }
+      }
+      catch (RuntimeException e)
+      {
+        logThrowable(e);
+        return true;
+      }
+
+      return false;
+    }
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
   private final List<String> keyList = new ArrayList<>();
 
   protected final Map<String, BibEntry_T> keyToAllEntry = new HashMap<>(), keyToTrashEntry = new HashMap<>();
   protected final Map<String, BibCollection_T> keyToColl = new HashMap<>();
 
   protected final JsonHttpClient jsonClient = new JsonHttpClient();
-  protected SyncTask syncTask = null;
+
+  /**
+   * The task now talking to the server for this library: a {@link SyncTask}, or the {@link RemoteCheckTask} that
+   * comes before one. The server requests stop when it is cancelled.
+   */
+  protected HyperTask serverTask = null;
+
   private BiConsumer<String, String> keyChangeHndlr;
 
   protected boolean didMergeDuringSync = false;
@@ -124,6 +205,7 @@ public abstract class LibraryWrapper<BibEntry_T extends BibEntry<BibEntry_T, Bib
   public abstract void enableSyncOnThisComputer(BibAuthKeys authKeys, String userID, String userName, boolean reestablishing) throws HyperDataException;
   public abstract void getProfileInfoFromServer(Consumer<String> successHndlr, Consumer<Throwable> failHndlr);
   public abstract SyncTask createNewSyncTask(String message) throws HyperDataException;
+  public abstract RemoteCheckTask createRemoteCheckTask() throws HyperDataException;
   public abstract LibraryType type();
   public abstract EnumHashBiMap<EntryType, String> getEntryTypeMap();
   public abstract String getUserID();
@@ -141,6 +223,8 @@ public abstract class LibraryWrapper<BibEntry_T extends BibEntry<BibEntry_T, Bib
   public BibEntry_T getEntryByID(int id)                 { return keyToAllEntry.get(keyList.get(id - 1)); }
 
   final void setKeyChangeHandler(BiConsumer<String, String> hndlr) { keyChangeHndlr = hndlr; }
+
+  protected final <T extends HyperTask> T setServerTask(T task)    { serverTask = task; return task; }
 
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
@@ -163,8 +247,37 @@ public abstract class LibraryWrapper<BibEntry_T extends BibEntry<BibEntry_T, Bib
 
   public final void stop()
   {
-    if ((syncTask != null) && syncTask.isRunning())
-      syncTask.cancel();
+    if ((serverTask != null) && serverTask.isRunning())
+      serverTask.cancel();
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /**
+   * Stops the task talking to the server for this library, if there is one, and waits for its thread to end.
+   * Closing the database and unlinking the library call this first, because neither may go on while a sync
+   * changes entries and the works linked to them.
+   */
+  public final void stopAndWait()
+  {
+    if ((serverTask != null) && serverTask.threadIsAlive())
+      serverTask.cancelAndWait();
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /**
+   * Stops a sync, if one is running, and waits for its thread to end, so that a save does not write the library
+   * and the works linked to it while the sync is changing them. A {@link RemoteCheckTask} is left running, since
+   * it changes nothing here. A sync runs behind a progress window, so only code that runs while the window is up,
+   * such as a shutdown requested from another computer, can start a save during one.
+   */
+  public final void stopSyncAndWait()
+  {
+    if ((serverTask instanceof SyncTask) && serverTask.threadIsAlive())
+      serverTask.cancelAndWait();
   }
 
 //---------------------------------------------------------------------------
