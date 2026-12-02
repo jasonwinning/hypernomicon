@@ -22,8 +22,8 @@
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <mainClass>org.hypernomicon.Main</mainClass>
     <maven.compiler.release>25</maven.compiler.release>
-    <javafx.version>27</javafx.version>
-    <jxbrowser.version>9.5.3</jxbrowser.version>
+    <javafx.version>27.0.1.1</javafx.version>
+    <jxbrowser.version>9.6.0</jxbrowser.version>
     <lucene.version>10.5.2</lucene.version>
   </properties>
 
@@ -369,12 +369,12 @@
     <dependency>
       <groupId>org.apache.tika</groupId>
       <artifactId>tika-core</artifactId>
-      <version>4.1.0</version>
+      <version>4.2.0</version>
     </dependency>
     <dependency>
       <groupId>org.apache.tika</groupId>
       <artifactId>tika-parsers-standard-package</artifactId>
-      <version>4.1.0</version>
+      <version>4.2.0</version>
       <type>pom</type>
       <exclusions>
         <exclusion>
