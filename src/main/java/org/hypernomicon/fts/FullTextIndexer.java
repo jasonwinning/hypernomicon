@@ -1306,13 +1306,26 @@ public class FullTextIndexer
 
   private void initialBuild()
   {
-    // Collect and sort indexable files by size ascending
+    Map<String, FilePath> indexableInRegistry = indexableFilesInRegistry();
 
-    List<FilePath> indexableFiles = new ArrayList<>();
+    // The build visits only the files that are there, so it never reaches the entry of a
+    // file that was deleted, moved or renamed while the application was not running. Such
+    // entries are dropped first: left in place, the file would stay searchable, and an entry
+    // that a configuration change made stale would go on being counted as awaiting
+    // re-extraction, until the consistency check.
 
-    for (FilePath filePath : registry.allPaths())
-      if ((filePath.isDirectory() == false) && isIndexable(filePath))
-        indexableFiles.add(filePath);
+    try
+    {
+      removeOrphanedEntries(indexableInRegistry.keySet());
+    }
+    catch (IOException e)
+    {
+      logThrowable(e);
+    }
+
+    // Sort the indexable files by size ascending
+
+    List<FilePath> indexableFiles = new ArrayList<>(indexableInRegistry.values());
 
     indexableFiles.sort(Comparator.comparingLong(filePath ->
     {
@@ -1636,26 +1649,55 @@ public class FullTextIndexer
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
-  private void consistencyCheck() throws IOException
+  /**
+   * The files the index should hold: every file in the registry that is indexable, by its
+   * path relative to the database root.
+   */
+  private Map<String, FilePath> indexableFilesInRegistry()
   {
-    Collection<FilePath> allPaths = registry.allPaths();
     Map<String, FilePath> indexableInRegistry = new HashMap<>();
 
-    for (FilePath filePath : allPaths)
+    for (FilePath filePath : registry.allPaths())
       if ((filePath.isDirectory() == false) && isIndexable(filePath))
         indexableInRegistry.put(relativePath(filePath), filePath);
 
-    boolean changed = false;
+    return indexableInRegistry;
+  }
 
-    // Remove orphaned entries (in metadata but no longer indexable: gone from the registry, now excluded, or non-indexable)
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
 
-    List<String> toRemove = metadataMap.keySet().stream().filter(key -> indexableInRegistry.containsKey(key) == false).toList();
+  /**
+   * Drops the entries of files the index should not hold: files gone from the registry
+   * (deleted, moved or renamed without the indexer being told), files covered by an
+   * exclusion added since they were indexed, and files otherwise not indexable.
+   * Called from the background thread only.
+   *
+   * @param indexableRelPaths the paths of the files the index should hold; see {@link #indexableFilesInRegistry}
+   * @return whether any entry was dropped
+   */
+  private boolean removeOrphanedEntries(Set<String> indexableRelPaths) throws IOException
+  {
+    List<String> orphans = metadataMap.keySet().stream().filter(relPath -> indexableRelPaths.contains(relPath) == false).toList();
 
-    for (String key : toRemove)
-    {
-      removeFile(key);
-      changed = true;
-    }
+    if (orphans.isEmpty()) return false;
+
+    for (String relPath : orphans)
+      removeFile(relPath);
+
+    System.out.println("Full-text indexer: dropped " + orphans.size() + " entry/entries whose file is gone or is not indexable");
+
+    return true;
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  private void consistencyCheck() throws IOException
+  {
+    Map<String, FilePath> indexableInRegistry = indexableFilesInRegistry();
+
+    boolean changed = removeOrphanedEntries(indexableInRegistry.keySet());
 
     // Add missing entries and reindex changed or stale entries
 
