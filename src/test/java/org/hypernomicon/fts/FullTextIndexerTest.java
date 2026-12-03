@@ -834,6 +834,46 @@ class FullTextIndexerTest
 
 //---------------------------------------------------------------------------
 
+  /** A parser can throw an Error on some files. Such a file is recorded as failed, as when its
+   *  extraction fails in any other way, and the build goes on to complete, so a file that a
+   *  configuration change made stale is not left counted as awaiting re-extraction. */
+  @Test void extractorThatThrowsFailsOnlyTheFileItThrewOn() throws Exception
+  {
+    Path fileA = writeDbFile("a.txt", "alpha alpha alpha"),
+         fileB = writeDbFile("b.txt", "gamma gamma gamma");
+
+    activateRegistry(fileA, fileB);
+
+    buildAndAwait(openSession(SCHEMA_V1));
+    awaitTrue(() -> found(indexer, "alpha", "a.txt") && found(indexer, "gamma", "b.txt"), "initial build should index both files");
+    closeSession();
+
+    openSession(SCHEMA_V1, ExtractorKind.TIKA, "a newer Tika");
+
+    // In place of the newer Tika: a parser that overflows the stack on a.txt and finds new text in b.txt
+
+    indexer.setTikaStandInForTesting(filePath ->
+    {
+      if ("a.txt".equals(filePath.getNameOnly().toString()))
+        throw new StackOverflowError();
+
+      return new ExtractionResult("delta delta delta", null, 0);
+    });
+
+    buildAndAwait(indexer);
+    awaitTrue(() -> found(indexer, "delta", "b.txt"), "the other file should be re-extracted");
+
+    String stats = indexer.getStatistics();
+
+    assertTrue (stats.contains("Failed: 1\n"), stats);
+    assertTrue (stats.contains("\n  a.txt"), stats);
+    assertFalse(stats.contains("Awaiting re-extraction"), stats);
+
+    closeSession();
+  }
+
+//---------------------------------------------------------------------------
+
   @Test void statisticsMarkEmptyFilesAmongThoseWithoutText() throws Exception
   {
     Path emptyFile = writeDbFile("empty.txt", ""),

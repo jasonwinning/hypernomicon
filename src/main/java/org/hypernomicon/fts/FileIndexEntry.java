@@ -52,7 +52,7 @@ record FileIndexEntry(long mtime, long size, IndexStatus status, ExtractorKind e
   enum IndexStatus
   {
     INDEXED,    // Text successfully extracted and added to Lucene
-    FAILED,     // extractText() threw an exception or returned null
+    FAILED,     // extractText() returned null: the extraction failed, or the extractor threw
     NO_TEXT,    // Extraction succeeded but returned blank (scanned/image-only PDFs)
     ABANDONED;  // Failed on two consecutive attempts with the file unchanged; no longer retried (resets to FAILED if the file changes)
 

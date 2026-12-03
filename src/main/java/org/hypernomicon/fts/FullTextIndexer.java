@@ -314,6 +314,10 @@ public class FullTextIndexer
    *  so tests can change the set of indexable file types between sessions. Null in production. */
   private volatile Set<String> indexableExtensionsForTesting;
 
+  /** Stands in for Tika in {@link #extractText} so tests can give the indexer an extractor
+   *  that throws, as a parser can on some files. Null in production. */
+  private volatile Function<FilePath, ExtractionResult> tikaStandInForTesting;
+
 //---------------------------------------------------------------------------
 
   public int getIndexedFileCount()                 { return metadataMap.size(); }
@@ -328,6 +332,8 @@ public class FullTextIndexer
   void setExtractorVersionForTesting(ExtractorKind kind, String version) { assertThatThisIsUnitTestThread(); extractorVersionsForTesting.put(kind, version); }
 
   void setIndexableExtensionsForTesting(Set<String> extensions) { assertThatThisIsUnitTestThread(); indexableExtensionsForTesting = extensions; }
+
+  void setTikaStandInForTesting(Function<FilePath, ExtractionResult> standIn) { assertThatThisIsUnitTestThread(); tikaStandInForTesting = standIn; }
 
   private Set<String> indexableExtensions() { return nullSwitch(indexableExtensionsForTesting, INDEXABLE_EXTENSIONS); }
 
@@ -1395,37 +1401,14 @@ public class FullTextIndexer
       new HyperThread("FTI-Worker", runnable).asDaemon().atPriority(Thread.MIN_PRIORITY));
 
     for (int ndx = 0; ndx < workerThreads; ndx++)
-    {
-      buildWorkerPool.submit(() ->
-      {
-        FilePath filePath;
-        int workerCount = 0;
-
-        try
-        {
-          while ((stopRequested == false) && (rebuildRequested == false) && ((filePath = workQueue.poll()) != null))
-          {
-            processOneFile(filePath, docCount, skipped, failed, noText);
-            workerCount++;
-          }
-        }
-        catch (Throwable t)
-        {
-          System.out.println("Full-text indexer: " + Thread.currentThread().getName() + " CRASHED after " + workerCount + " files");
-          logThrowable(t);
-        }
-
-        debugLog("Full-text indexer: " + Thread.currentThread().getName()
-          + " exiting after " + workerCount + " files. stopRequested=" + stopRequested + " queueEmpty=" + workQueue.isEmpty());
-      });
-    }
+      buildWorkerPool.submit(() -> processQueuedFiles(workQueue, docCount, skipped, failed, noText));
 
     // Dedicated thread for large files
 
     buildLargeFileExecutor = Executors.newSingleThreadExecutor(runnable ->
       new HyperThread("FTI-LargeFile", runnable).asDaemon().atPriority(Thread.MIN_PRIORITY));
 
-    buildLargeFileExecutor.submit(() -> processFileList(largeFiles, docCount, skipped, failed, noText));
+    buildLargeFileExecutor.submit(() -> processQueuedFiles(new ArrayDeque<>(largeFiles), docCount, skipped, failed, noText));
 
     // All tasks submitted; signal no more will follow
 
@@ -1568,14 +1551,36 @@ public class FullTextIndexer
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
-  private void processFileList(List<FilePath> files, AtomicInteger docCount, AtomicInteger skipped, AtomicInteger failed, AtomicInteger noText)
+  /**
+   * The loop that each thread of the initial build runs: takes files from {@code queue} and
+   * processes them one at a time until the queue is empty or a stop or rebuild is requested.
+   * The worker threads share one queue of the small files; the large-file thread has a queue
+   * of its own. An extraction that fails, even by throwing, is an outcome that
+   * {@link #processOneFile} counts (see {@link #extractText}); anything else thrown while
+   * processing a file ends the loop and is logged here, since the executor would otherwise
+   * keep it inside a future that nothing reads.
+   */
+  private void processQueuedFiles(Queue<FilePath> queue, AtomicInteger docCount, AtomicInteger skipped, AtomicInteger failed, AtomicInteger noText)
   {
-    for (FilePath filePath : files)
-    {
-      if (stopRequested || rebuildRequested) return;
+    FilePath filePath;
+    int fileCount = 0;
 
-      processOneFile(filePath, docCount, skipped, failed, noText);
+    try
+    {
+      while ((stopRequested == false) && (rebuildRequested == false) && ((filePath = queue.poll()) != null))
+      {
+        processOneFile(filePath, docCount, skipped, failed, noText);
+        fileCount++;
+      }
     }
+    catch (Throwable t)
+    {
+      System.out.println("Full-text indexer: " + Thread.currentThread().getName() + " CRASHED after " + fileCount + " files");
+      logThrowable(t);
+    }
+
+    debugLog("Full-text indexer: " + Thread.currentThread().getName()
+      + " exiting after " + fileCount + " files. stopRequested=" + stopRequested + " queueEmpty=" + queue.isEmpty());
   }
 
 //---------------------------------------------------------------------------
@@ -2031,15 +2036,33 @@ public class FullTextIndexer
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
+  /**
+   * Extracts a file's text with the given extractor, or returns null if the extraction failed.
+   * An extractor that throws fails the extraction too: a parser can throw an Error, such as
+   * StackOverflowError or OutOfMemoryError, on some files. The file is then recorded as failed
+   * like any other, and abandoned if it fails again unchanged, instead of the throwable ending
+   * the thread that is indexing it.
+   */
   private ExtractionResult extractText(FilePath filePath, ExtractorKind extractorKind)
   {
     if (stopRequested || (tika == null)) return null;
 
-    return switch (extractorKind)
+    Function<FilePath, ExtractionResult> tikaStandIn = tikaStandInForTesting;
+
+    try
     {
-      case PDFJS -> extractViaPdfJS(filePath);
-      case TIKA  -> extractViaTika (filePath);
-    };
+      return switch (extractorKind)
+      {
+        case PDFJS -> extractViaPdfJS(filePath);
+        case TIKA  -> (tikaStandIn == null) ? extractViaTika(filePath) : tikaStandIn.apply(filePath);
+      };
+    }
+    catch (Throwable t)
+    {
+      System.out.println("Full-text indexer: failed to extract " + filePath + ": " + getThrowableMessage(t));
+      logThrowable(t);
+      return null;
+    }
   }
 
 //---------------------------------------------------------------------------
