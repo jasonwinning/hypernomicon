@@ -17,19 +17,33 @@
 
 package org.hypernomicon.util;
 
+import java.util.List;
+
 //---------------------------------------------------------------------------
 
 /**
  * Detects whether the current thread is running under a unit test, for
  * production code that relaxes or asserts a rule in that context (test-only
- * setters, registry and session guards). Deliberately dependency-free: it is
- * called from core classes whose own initialization must not pull anything
- * else in.
+ * setters, registry and session guards), and names the folders the in-app test
+ * runners create their files in, for production code that leaves those alone.
+ * Deliberately dependency-free: it is called from core classes whose own
+ * initialization must not pull anything else in.
  */
 public final class TestContext
 {
 
 //---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  // The folders, directly under the database root, that the in-app test runners create their files in. The runners
+  // are started from the Test Console, which only a debugging session offers, and only in the transient test database.
+
+  public static final String FILE_MANAGER_TEST_FOLDER_NAME  = "_test_fm",
+                             FILE_DELETION_TEST_FOLDER_NAME = "_test_deletion";
+
+  /** All of the folders the in-app test runners create their files in; the full-text indexer never indexes them in a debugging session */
+  public static final List<String> IN_APP_TEST_FOLDER_NAMES = List.of(FILE_MANAGER_TEST_FOLDER_NAME, FILE_DELETION_TEST_FOLDER_NAME);
+
 //---------------------------------------------------------------------------
 
   private TestContext() { throw new UnsupportedOperationException("Instantiation of utility class is not allowed."); }

@@ -314,6 +314,10 @@ public class FullTextIndexer
    *  so tests can change the set of indexable file types between sessions. Null in production. */
   private volatile Set<String> indexableExtensionsForTesting;
 
+  /** Makes {@link #isInTestRunnerFolder} answer as in a debugging session, so tests can see the
+   *  in-app test runners' folders reserved. False in production. */
+  private volatile boolean testRunnerFoldersReservedForTesting;
+
   /** Stands in for Tika in {@link #extractText} so tests can give the indexer an extractor
    *  that throws, as a parser can on some files. Null in production. */
   private volatile Function<FilePath, ExtractionResult> tikaStandInForTesting;
@@ -334,6 +338,8 @@ public class FullTextIndexer
   void setIndexableExtensionsForTesting(Set<String> extensions) { assertThatThisIsUnitTestThread(); indexableExtensionsForTesting = extensions; }
 
   void setTikaStandInForTesting(Function<FilePath, ExtractionResult> standIn) { assertThatThisIsUnitTestThread(); tikaStandInForTesting = standIn; }
+
+  void setTestRunnerFoldersReservedForTesting(boolean reserved) { assertThatThisIsUnitTestThread(); testRunnerFoldersReservedForTesting = reserved; }
 
   private Set<String> indexableExtensions() { return nullSwitch(indexableExtensionsForTesting, INDEXABLE_EXTENSIONS); }
 
@@ -2509,18 +2515,31 @@ public class FullTextIndexer
    *  and never indexed. */
   private boolean isInXmlFolder(FilePath filePath) { return xmlFolder.contains(filePath); }
 
-  /** Whether a listing reports the file as reserved for the database: anything in its XML folder,
-   *  and any other file the database protects, such as its .hdb file and its lock and message
-   *  files. Indexing checks only the XML folder, since the other protected files are of types it
-   *  never reads. */
-  private boolean isReservedFile(FilePath filePath) { return isInXmlFolder(filePath) || protectedFiles.test(filePath); }
+  /** Whether {@code relPath} is in one of the folders the in-app test runners create their files in
+   *  ({@link org.hypernomicon.util.TestContext#IN_APP_TEST_FOLDER_NAMES TestContext.IN_APP_TEST_FOLDER_NAMES}),
+   *  which a debugging session, the only kind in which the Test Console can start the runners,
+   *  reserves for the tests and never indexes. Unlike an excluded folder, this is not the user's
+   *  setting: it is neither saved nor shown in Settings. */
+  private boolean isInTestRunnerFolder(String relPath)
+  {
+    return (debugging() || testRunnerFoldersReservedForTesting) && IN_APP_TEST_FOLDER_NAMES.stream().anyMatch(folder -> relPath.startsWith(folder + '/'));
+  }
+
+  /** Whether a listing reports the file as reserved: anything in the database's XML folder, any
+   *  other file the database protects, such as its .hdb file and its lock and message files, and in
+   *  a debugging session anything in the in-app test runners' folders. Indexing does not check the
+   *  other protected files, since they are of types it never reads. */
+  private boolean isReservedFile(FilePath filePath)
+  {
+    return isInXmlFolder(filePath) || protectedFiles.test(filePath) || isInTestRunnerFolder(relativePath(filePath));
+  }
 
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
   private boolean isIndexable(FilePath filePath)
   {
-    if (FilePath.isEmpty(filePath) || isInXmlFolder(filePath) || isExcluded(filePath))
+    if (FilePath.isEmpty(filePath) || isInXmlFolder(filePath) || isInTestRunnerFolder(relativePath(filePath)) || isExcluded(filePath))
       return false;
 
     String fileNameStr = filePath.getNameOnly().toString();
@@ -3093,8 +3112,9 @@ public class FullTextIndexer
 
   /**
    * Drops the entries the current configuration no longer indexes: files under an
-   * excluded folder, files matching an excluded file mask, and files of a type that
-   * is no longer indexable, as when a later version drops a type from the set.
+   * excluded folder, files matching an excluded file mask, files in the in-app test
+   * runners' folders in a debugging session, and files of a type that is no longer
+   * indexable, as when a later version drops a type from the set.
    */
   private void purgeEntriesNoLongerIndexable() throws IOException
   {
@@ -3102,7 +3122,7 @@ public class FullTextIndexer
 
     for (String relPath : metadataMap.keySet())
     {
-      if (isRelPathExcluded(relPath) || (hasIndexableExtension(relPath) == false))
+      if (isRelPathExcluded(relPath) || isInTestRunnerFolder(relPath) || (hasIndexableExtension(relPath) == false))
         toPurge.add(relPath);
 
       int lastSlash = relPath.lastIndexOf('/');

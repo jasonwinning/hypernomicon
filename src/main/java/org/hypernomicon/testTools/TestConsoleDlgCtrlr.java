@@ -23,6 +23,7 @@ import static org.hypernomicon.bib.LibraryWrapper.LibraryType.*;
 import static org.hypernomicon.model.HyperDB.*;
 import static org.hypernomicon.util.DesktopUtil.*;
 import static org.hypernomicon.util.StringUtil.*;
+import static org.hypernomicon.util.TestContext.*;
 import static org.hypernomicon.util.UIUtil.*;
 import static org.hypernomicon.util.Util.*;
 
@@ -559,7 +560,7 @@ public class TestConsoleDlgCtrlr extends ModalDialog
   {
     if (requireTransientDBLoaded() == false) return;
 
-    FileManagerTestRunner.setupTestFiles(db.getRootPath("_test_fm"));
+    FileManagerTestRunner.setupTestFiles(db.getRootPath(FILE_MANAGER_TEST_FOLDER_NAME));
 
     btnSetupFMTest.setDisable(true);
     btnRunFMTest.setDisable(false);
@@ -579,7 +580,7 @@ public class TestConsoleDlgCtrlr extends ModalDialog
 
     stage.hide();
 
-    Platform.runLater(() -> FileManagerTestRunner.runTests(db.getRootPath("_test_fm"), () -> new TestConsoleDlgCtrlr().showModal()));
+    Platform.runLater(() -> FileManagerTestRunner.runTests(db.getRootPath(FILE_MANAGER_TEST_FOLDER_NAME), () -> new TestConsoleDlgCtrlr().showModal()));
   }
 
 //---------------------------------------------------------------------------

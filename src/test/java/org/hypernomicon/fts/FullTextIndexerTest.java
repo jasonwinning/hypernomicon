@@ -33,6 +33,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import static org.hypernomicon.fts.FileSearchability.*;
 import static org.hypernomicon.model.AbstractHyperDB.*;
+import static org.hypernomicon.util.TestContext.*;
 import static org.hypernomicon.util.TestUtil.*;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -206,7 +207,22 @@ class FullTextIndexerTest
 
 //---------------------------------------------------------------------------
 
+  /** Opens a session as a debugging session would, in which the in-app test runners' folders are reserved. */
+  private FullTextIndexer openDebuggingSession(int schemaVersion) throws IOException
+  {
+    return openSession(schemaVersion, null, null, null, true);
+  }
+
+//---------------------------------------------------------------------------
+
   private FullTextIndexer openSession(int schemaVersion, ExtractorKind upgradedKind, String upgradedVersion, Set<String> indexableExtensions) throws IOException
+  {
+    return openSession(schemaVersion, upgradedKind, upgradedVersion, indexableExtensions, false);
+  }
+
+//---------------------------------------------------------------------------
+
+  private FullTextIndexer openSession(int schemaVersion, ExtractorKind upgradedKind, String upgradedVersion, Set<String> indexableExtensions, boolean debugging) throws IOException
   {
     indexer = new FullTextIndexer();
     indexer.setSchemaVersionForTesting(schemaVersion);
@@ -216,6 +232,9 @@ class FullTextIndexerTest
 
     if (indexableExtensions != null)
       indexer.setIndexableExtensionsForTesting(indexableExtensions);
+
+    if (debugging)
+      indexer.setTestRunnerFoldersReservedForTesting(true);
 
     indexer.bringOnline(FilePath.of(dbRoot), FilePath.of(indexDir), registry, protectedFiles);
     return indexer;
@@ -959,6 +978,46 @@ class FullTextIndexerTest
     Files.delete(image);
 
     assertEquals(List.of("sub/empty.txt"), paths(indexer.listFiles("sub/", null)), "a file that is gone is not listed, though the registry still holds its path");
+
+    closeSession();
+  }
+
+//---------------------------------------------------------------------------
+
+  /** In a debugging session, the folders the in-app test runners create their files in are reserved:
+   *  nothing in them is indexed, a listing reports their files as reserved, and entries made for them
+   *  in an ordinary session are dropped when the indexer comes online. In an ordinary session they are
+   *  indexed like any other folder. */
+  @Test void inAppTestRunnerFoldersAreReservedInADebuggingSession() throws Exception
+  {
+    String fmRelPath       = FILE_MANAGER_TEST_FOLDER_NAME  + "/b.txt",
+           deletionRelPath = FILE_DELETION_TEST_FOLDER_NAME + "/c.txt";
+
+    Path fmDir        = Files.createDirectory(dbRoot.resolve(FILE_MANAGER_TEST_FOLDER_NAME )),
+         deletionDir  = Files.createDirectory(dbRoot.resolve(FILE_DELETION_TEST_FOLDER_NAME)),
+         ordinary     = writeDbFile("a.txt", "alpha"),
+         fmFile       = writeDbFile(fmRelPath, "alpha"),
+         deletionFile = writeDbFile(deletionRelPath, "alpha");
+
+    activateRegistry(fmDir, deletionDir, ordinary, fmFile, deletionFile);
+
+    openSession(SCHEMA_V1);
+    buildAndAwait(indexer);
+
+    assertEquals(Map.of("a.txt", INDEXED, fmRelPath, INDEXED, deletionRelPath, INDEXED), searchabilities(indexer.listFiles(null, null)),
+                 "in an ordinary session, the test runners' folders are indexed like any other");
+
+    closeSession();
+
+    openDebuggingSession(SCHEMA_V1);
+
+    assertEquals(1, indexer.getIndexedFileCount(), "coming online in a debugging session drops the entries made for the test runners' files");
+
+    buildAndAwait(indexer);
+
+    assertEquals(1, indexer.getIndexedFileCount(), "the build indexes nothing in the test runners' folders");
+    assertEquals(Map.of("a.txt", INDEXED, fmRelPath, RESERVED_FILE, deletionRelPath, RESERVED_FILE), searchabilities(indexer.listFiles(null, null)),
+                 "a listing reports the test runners' files as reserved");
 
     closeSession();
   }

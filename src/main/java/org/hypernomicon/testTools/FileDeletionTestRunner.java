@@ -19,6 +19,7 @@ package org.hypernomicon.testTools;
 
 import static org.hypernomicon.App.app;
 import static org.hypernomicon.util.PopupDialog.DialogResult.*;
+import static org.hypernomicon.util.TestContext.*;
 import static org.hypernomicon.util.Util.*;
 import static org.hypernomicon.util.file.deletion.FileDeletion.DeletionResult.*;
 
@@ -55,8 +56,6 @@ public final class FileDeletionTestRunner
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
-  private static final String TEST_DIR_NAME = "_test_deletion";
-
   private static FilePath testRoot;
 
 //---------------------------------------------------------------------------
@@ -86,7 +85,7 @@ public final class FileDeletionTestRunner
    */
   public static void runTests(FilePath dbRoot)
   {
-    testRoot = dbRoot.resolve(TEST_DIR_NAME);
+    testRoot = dbRoot.resolve(FILE_DELETION_TEST_FOLDER_NAME);
 
     try { testRoot.createDirectories(); }
     catch (IOException e)
