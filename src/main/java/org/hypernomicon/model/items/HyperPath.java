@@ -791,10 +791,12 @@ public class HyperPath
    * has associated HyperPath records, delegates to {@link #moveToFolder} (which handles the
    * physical rename via {@link FilePath#filesMove} and updates the record associations). If
    * the file has no HyperPath records, delegates directly to {@link FilePath#renameTo}.
+   * Either way, never replaces anything (see {@link FilePath#checkNewNameNotTaken}).
    *
    * @param filePath   the current file path
    * @param newNameStr the new filename (leaf name only)
    * @return true if the rename succeeded
+   * @throws java.nio.file.FileAlreadyExistsException if another file or folder already has the new name
    */
   public static boolean renameFile(FilePath filePath, String newNameStr) throws IOException, HDB_InternalError
   {
@@ -802,6 +804,8 @@ public class HyperPath
 
     if (set.isEmpty())
       return filePath.renameTo(newNameStr);
+
+    filePath.checkNewNameNotTaken(newNameStr);  // moveToFolder replaces a file already at the destination
 
     for (HyperPath hyperPath : set)
       if (hyperPath.moveToFolder(hyperPath.parentFolder().getID(), false, true, newNameStr) == false)

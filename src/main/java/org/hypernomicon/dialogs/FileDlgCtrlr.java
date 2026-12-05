@@ -411,34 +411,21 @@ public class FileDlgCtrlr extends ModalDialog
 
     boolean success = true;
 
-    if (rbNeither.isSelected() == false)
-    {
-      try
-      {
-        if (rbCopy.isSelected())
-          success = srcFilePath.copyTo(destFilePath, true);
-        else if (srcFilePath.equals(destFilePath) == false)
-        {
-          success = srcFilePath.moveTo(destFilePath, true);
-        }
-      }
-      catch (IOException e)
-      {
-        return falseWithErrorPopup("Unable to " + (rbCopy.isSelected() ? "copy" : "move") + " the file. Reason: " + getThrowableMessage(e));
-      }
-    }
-    else if (srcFilePath.equals(destFilePath) == false)
-    {
-      try
-      {
-        success = srcFilePath.renameTo(fileName.toString());
+    // "Use current location" with a new name is a move within the file's own folder, so it takes
+    // the same call as the Move choice: a file already at the destination is replaced only if the
+    // user agrees to overwrite it.
 
-        if (success == false)
-          errorPopup("Unable to rename the file.");
+    if (rbCopy.isSelected() || (srcFilePath.equals(destFilePath) == false))
+    {
+      try
+      {
+        success = rbCopy.isSelected() ? srcFilePath.copyTo(destFilePath, true) : srcFilePath.moveTo(destFilePath, true);
       }
       catch (IOException e)
       {
-        return falseWithErrorPopup("Unable to rename the file: " + getThrowableMessage(e));
+        String verb = rbCopy.isSelected() ? "copy" : (rbNeither.isSelected() ? "rename" : "move");
+
+        return falseWithErrorPopup("Unable to " + verb + " the file. Reason: " + getThrowableMessage(e));
       }
     }
 

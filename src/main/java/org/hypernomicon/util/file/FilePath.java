@@ -182,9 +182,11 @@ public class FilePath implements Comparable<FilePath>
   /**
    * Rename this file within the same directory. Delegates to {@link #moveTo}, which
    * handles watcher stop/restart, registry eviction, and FTS index notification.
+   * Never replaces anything: throws {@link FileAlreadyExistsException} if another file
+   * or folder already has the new name (see {@link #checkNewNameNotTaken}).
    * @return true if the rename succeeded
    */
-  public boolean renameTo(String newNameStr) throws IOException { return moveOrCopy(getDirOnly().resolve(newNameStr), false, true); }
+  public boolean renameTo(String newNameStr) throws IOException { checkNewNameNotTaken(newNameStr); return moveOrCopy(getDirOnly().resolve(newNameStr), false, true); }
 
   public static boolean isEmpty(FilePath filePath) { return (filePath == null) || strNullOrBlank(filePath.toString()); }
 
@@ -458,6 +460,26 @@ public class FilePath implements Comparable<FilePath>
   public String toDbRelativeStr()
   {
     return isUnderDbRoot() ? db.getRootPath().relativize(this).toString().replace('\\', '/') : toString();
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /**
+   * Throws if another file or folder in this file's directory already has the name
+   * {@code newNameStr}, since a rename never replaces anything. A name that differs only
+   * in case (on a case-insensitive file system) belongs to this same file, so it is not
+   * taken.
+   *
+   * @param newNameStr the new filename (leaf name only)
+   * @throws FileAlreadyExistsException if another file or folder already has that name
+   */
+  public void checkNewNameNotTaken(String newNameStr) throws FileAlreadyExistsException
+  {
+    FilePath destFilePath = getDirOnly().resolve(newNameStr);
+
+    if (destFilePath.exists() && (equals(destFilePath) == false))
+      throw new FileAlreadyExistsException(destFilePath.toString(), null, "A " + (destFilePath.isDirectory() ? "folder" : "file") + " with that name already exists");
   }
 
 //---------------------------------------------------------------------------

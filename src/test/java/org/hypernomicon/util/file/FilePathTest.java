@@ -392,6 +392,52 @@ class FilePathTest
   }
 
 //---------------------------------------------------------------------------
+
+  @Test
+  void renameTo_refusesNameOfExistingFile() throws IOException
+  {
+    FilePath src  = tempFilePath("original.txt"),
+             dest = tempFilePath("renamed.txt");
+
+    Files.writeString(src .toPath(), "new content");
+    Files.writeString(dest.toPath(), "old content");
+
+    assertThrows(FileAlreadyExistsException.class, () -> src.renameTo("renamed.txt"));
+
+    assertEquals("new content", Files.readString(src .toPath()));
+    assertEquals("old content", Files.readString(dest.toPath()));
+  }
+
+//---------------------------------------------------------------------------
+
+  @Test
+  void renameTo_refusesNameOfExistingFolder() throws IOException
+  {
+    FilePath src = tempFilePath("original.txt");
+    Path dir = Files.createDirectory(tempDir.resolve("renamed"));  // Empty, so a move with REPLACE_EXISTING would replace it
+
+    Files.writeString(src.toPath(), "data");
+
+    assertThrows(FileAlreadyExistsException.class, () -> src.renameTo("renamed"));
+
+    assertEquals("data", Files.readString(src.toPath()));
+    assertTrue(Files.isDirectory(dir));
+  }
+
+//---------------------------------------------------------------------------
+
+  @Test
+  @EnabledOnOs({ OS.WINDOWS, OS.MAC })
+  void checkNewNameNotTaken_caseOnlyChangeIsNotTaken() throws IOException
+  {
+    FilePath src = tempFilePath("original.txt");
+
+    Files.writeString(src.toPath(), "data");
+
+    assertDoesNotThrow(() -> src.checkNewNameNotTaken("ORIGINAL.txt"));
+  }
+
+//---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
   // -------------------------------------------------------------------------
