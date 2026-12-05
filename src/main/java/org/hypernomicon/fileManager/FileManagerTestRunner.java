@@ -48,17 +48,17 @@ import org.hypernomicon.view.wrappers.HyperTableRow;
  * refresh-and-highlight choreography (Phase 27), the window's catch-up after a directory
  * is deleted through FileDeletion rather than the File Manager (Phase 28), the folder
  * lookup for a directory that has vanished from disk (Phase 29), and the record lookups
- * that must precede a deletion's or an outside rename's eviction of the path from the
- * registry (Phase 30), the main window keeping a view when the record its only view shows
+ * around a deletion and an outside rename (Phase 30), the main window keeping a view when the record its only view shows
  * is deleted from outside it (Phase 31), the deletion of a note's folder through the File
  * Manager (Phase 32), renaming through the File Manager (Phase 33), the watcher's reactions
  * to changes made outside the program (Phase 34), the deletion flow's variants (Phase 35),
  * the clipboard and drag variants of paste (Phase 36), the folder history with the Refresh
  * button (Phase 37), the single warning for several in-use files deleted outside at once
  * (Phase 38), the record table catching up with records changed outside the File Manager
- * (Phase 39), the record table dropping a listed record deleted outside it (Phase 40), and
- * the deletion of a folder that has no record yet (Phase 41), launched from the Test Console's
- * File Manager tab.
+ * (Phase 39), the record table dropping a listed record deleted outside it (Phase 40), the
+ * deletion of a folder that has no record yet (Phase 41), and a record staying linked to its
+ * file when the file is replaced under the same name, in the program or outside it (Phase 42),
+ * launched from the Test Console's File Manager tab.
  *
  * <p>This class lives in {@code org.hypernomicon.fileManager} so it can access
  * package-private members: {@link FileManager#paste}, {@link FileManager#moveCopy},
@@ -1614,6 +1614,10 @@ public final class FileManagerTestRunner
           "folder record ID should be preserved after re-parent");
         assertEquals(destDir.resolve("work.pdf"), db.workFiles.getByID(wfID).filePath(),
           "WorkFile should resolve to dest");
+        assertSame(db.workFiles.getByID(wfID), HyperPath.existingFileRecordAt(destDir.resolve("work.pdf")),
+          "registry should track the WorkFile at dest");
+        assertTrue(HyperPath.getHyperPathSetForFilePath(workPdf).isEmpty(),
+          "registry should have dropped the WorkFile's source path");
         assertExists(destDir.resolve("loose.txt"), "dest loose.txt");
         assertGone(folder, "source folder");
         assertGone(workPdf, "source work.pdf");
@@ -4384,6 +4388,7 @@ public final class FileManagerTestRunner
 
       assertNotNull(miscFile, "misc. file record should survive an outside deletion of its file");
       assertEquals(inuse, miscFile.filePath(), "record should still point at the deleted file's path");
+      assertSame(miscFile, HyperPath.existingFileRecordAt(inuse), "record should still be found by the path it points at");
       assertNotNull(PopupRobot.getLastMessage(), "watcher should have warned");
       assertTrue(PopupRobot.getLastMessage().contains("has been deleted or moved from outside the program"), "warning should be about an outside deletion");
       assertTrue(PopupRobot.getLastMessage().startsWith("A file"), "warning should be about a file");
@@ -5395,6 +5400,140 @@ public final class FileManagerTestRunner
 
     seq.setDelayMS(400);
 
+    // =====================================================================
+    //  Phase 42: Replacing an In-Use File Under the Same Name (4 steps)
+    // =====================================================================
+
+    int[] replacedIDHolder = new int[3];  // carries the misc. file records' IDs from steps 187 and 188 to steps 189 and 190
+
+    // Step 187: A misc. file record's file replaced under the same name through the overwrite prompt, the way the Misc.
+    // File dialog replaces a record's file: the old file's deletion and the move, then the record assigned to the same
+    // path. The record is still found by its path. Before the change, the deletion took the path's records out of the
+    // registry, and the assignment to an unchanged path did not put them back
+    seq.thenRunAfterDelay(() ->
+    {
+      FilePath dir      = createTestDir("p42s187", "dir"),
+               kept     = dir.resolve("kept.txt"),
+               incoming = dir.resolve("incoming.txt");
+
+      HDT_RecordWithPath miscFile = HyperPath.createRecordAssignedToPath(hdtMiscFile, kept);
+
+      assertNotNull(miscFile, "MiscFile record should be created");
+
+      replacedIDHolder[0] = miscFile.getID();
+
+      PopupRobot.clear();
+      PopupRobot.enqueueResponses(mrYes);  // "Destination file exists. Overwrite?"
+
+      try { assertTrue(incoming.moveTo(kept, true), "the move should go ahead once the overwrite is confirmed"); }
+      catch (IOException e) { throw new AssertionError(e); }
+
+      miscFile.getPath().assign(HyperPath.folderRecordFor(kept.getDirOnly(), true), kept.getNameOnly());
+
+      assertEquals(1, PopupRobot.getInvocationCount(), "should ask once, about the overwrite");
+      assertFileContent(kept, "incoming.txt", "replaced file");
+      assertEquals(kept, miscFile.filePath(), "record should still point at its file's path");
+      assertSame(miscFile, HyperPath.existingFileRecordAt(kept), "record should still be found by its path");
+    });
+
+    // Step 188: Two misc. file records' files saved over from outside the program, with the watcher running, the way many
+    // programs save: the new version written beside the file, then renamed over it, which Windows reports as the file's
+    // deletion and its creation again. One new version has a name the watcher ignores as temporary, so it sees only the
+    // file deleted and created, which it pairs as a rename of the file to its own name; the other has an ordinary name,
+    // so the watcher sees that file come and go as well. Separate folders, because the watcher pairs a deletion with a
+    // creation folder by folder, and the two saves must not be paired with each other
+    seq.thenRunAfterDelay(() ->
+    {
+      FilePath tempNamed = createTestDir("p42s188", "tempnamed").resolve("saved.txt"),
+               ordinary  = createTestDir("p42s188", "ordinary" ).resolve("saved.txt");
+
+      HDT_RecordWithPath tempNamedRecord = HyperPath.createRecordAssignedToPath(hdtMiscFile, tempNamed),
+                         ordinaryRecord  = HyperPath.createRecordAssignedToPath(hdtMiscFile, ordinary );
+
+      assertNotNull(tempNamedRecord, "MiscFile record should be created");
+      assertNotNull(ordinaryRecord , "MiscFile record should be created");
+
+      replacedIDHolder[1] = tempNamedRecord.getID();
+      replacedIDHolder[2] = ordinaryRecord .getID();
+
+      assertTrue(folderTreeWatcher.isRunning(), "FolderTreeWatcher should be running");
+
+      PopupRobot.clear();
+
+      saveByRenamingOver(tempNamed, "newversion.tmp"  );
+      saveByRenamingOver(ordinary , "saved.txt.saving");
+    });
+
+    // Step 189: After the watcher's pairing, grace period and debounce, there is no warning and no offer to reassign,
+    // since each file is back where it was, and both records are still found by their paths. Before the change, the
+    // watcher took both paths' records out of the registry when it handled the deletions. Then open the File Manager
+    // on one of the files: its rows are built now, after the outside changes
+    seq.setDelayMS(6500);
+
+    seq.thenRunAfterDelay(() ->
+    {
+      FilePath tempNamed = testRoot.resolve("p42s188", "tempnamed", "saved.txt"),
+               ordinary  = testRoot.resolve("p42s188", "ordinary" , "saved.txt");
+
+      HDT_MiscFile tempNamedRecord = db.miscFiles.getByID(replacedIDHolder[1]),
+                   ordinaryRecord  = db.miscFiles.getByID(replacedIDHolder[2]);
+
+      assertEquals(0, PopupRobot.getInvocationCount(), "the watcher should neither warn nor offer to reassign: " + PopupRobot.getLastMessage());
+
+      assertFileContent(tempNamed, "new version", "file saved through a temporary-named file");
+      assertFileContent(ordinary , "new version", "file saved through an ordinary-named file");
+
+      assertEquals(tempNamed, tempNamedRecord.filePath(), "record should still point at its file's path");
+      assertEquals(ordinary , ordinaryRecord .filePath(), "record should still point at its file's path");
+
+      assertSame(tempNamedRecord, HyperPath.existingFileRecordAt(tempNamed), "record should still be found by its path");
+      assertSame(ordinaryRecord , HyperPath.existingFileRecordAt(ordinary ), "record should still be found by its path");
+
+      FileManager.instance();  // show() is a no-op until the instance exists
+      FileManager.show(ordinary);
+    });
+
+    seq.setDelayMS(400);
+
+    // Step 190: The File Manager's rows carry the three records, and renaming a replaced file through it takes the record
+    // along. Before the change, the rows carried no record, so the rename left the record pointing at nothing
+    seq.thenRunAfterDelay(() ->
+    {
+      FilePath kept      = testRoot.resolve("p42s187", "dir"      , "kept.txt"   ),
+               tempNamed = testRoot.resolve("p42s188", "tempnamed", "saved.txt"  ),
+               ordinary  = testRoot.resolve("p42s188", "ordinary" , "saved.txt"  ),
+               renamed   = testRoot.resolve("p42s188", "ordinary" , "renamed.txt");
+
+      FileManager fileManager = FileManager.instance();
+      FileRow row = fileManager.selectedFileRow();
+
+      assertNotNull(row, "file row should be selected");
+      assertEquals(ordinary, row.getFilePath(), "selected row should be the file saved through an ordinary-named file");
+      assertSame(db.miscFiles.getByID(replacedIDHolder[2]), row.getRecord(), "row should carry the record");
+
+      fileManager.goToFilePath(tempNamed, false);
+      assertSame(db.miscFiles.getByID(replacedIDHolder[1]), fileManager.selectedFileRow().getRecord(), "row should carry the record");
+
+      fileManager.goToFilePath(kept, false);
+      assertSame(db.miscFiles.getByID(replacedIDHolder[0]), fileManager.selectedFileRow().getRecord(), "row should carry the record");
+
+      fileManager.goToFilePath(ordinary, false);
+      fileManager.rename(fileManager.selectedFileRow(), "renamed.txt");
+
+      HDT_MiscFile ordinaryRecord = db.miscFiles.getByID(replacedIDHolder[2]);
+
+      assertExists(renamed, "renamed file");
+      assertGone(ordinary, "old name");
+      assertEquals(renamed, ordinaryRecord.filePath(), "record should follow the renamed file");
+      assertSame(ordinaryRecord, HyperPath.existingFileRecordAt(renamed), "registry should track the new name");
+      assertTrue(HyperPath.getHyperPathSetForFilePath(ordinary).isEmpty(), "registry should have dropped the old name");
+
+      selectRootFolder();  // park the window at the root, outside the tree the cleanup removes
+      FileManager.close(false);
+    });
+
+    seq.setDelayMS(400);
+
     // Start the sequence
     seq.start();
   }
@@ -6048,6 +6187,13 @@ public final class FileManagerTestRunner
     // Phase 41: Deleting a folder that has no record yet (Steps 184-186)
 
     setupDir(testRoot, "p41s184", "dir");
+
+    // Phase 42: Replacing an in-use file under the same name (Steps 187-190)
+
+    setupFile(testRoot, "p42s187", "dir"      , "kept.txt"    );
+    setupFile(testRoot, "p42s187", "dir"      , "incoming.txt");
+    setupFile(testRoot, "p42s188", "tempnamed", "saved.txt"   );
+    setupFile(testRoot, "p42s188", "ordinary" , "saved.txt"   );
   }
 
 //---------------------------------------------------------------------------
@@ -6101,7 +6247,7 @@ public final class FileManagerTestRunner
 
   /**
    * The live folder record named {@code name} directly under {@code parent}, or null. Goes by the
-   * records rather than the path registry, which a deletion evicts.
+   * records rather than the path registry.
    */
   private static HDT_Folder childFolderRecord(HDT_Folder parent, String name)
   {
@@ -6130,6 +6276,26 @@ public final class FileManagerTestRunner
     FolderTreeWrapper folderTree = FileManager.instance().folderTree;
 
     folderTree.getSelectionModel().select(folderTree.getRowsForRecord(db.getRootFolder()).getFirst().getTreeItem());
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /**
+   * Replaces a file the way many programs save one: writes the new version to a file of the given
+   * name beside it, then renames that file over it. Uses plain {@code Files} calls, not the
+   * {@code FilePath} funnels, so that the folder tree watcher sees a change made outside the program.
+   */
+  private static void saveByRenamingOver(FilePath file, String newVersionName)
+  {
+    Path newVersion = file.getParent().resolve(newVersionName).toPath();
+
+    try
+    {
+      Files.writeString(newVersion, "new version");
+      Files.move(newVersion, file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+    }
+    catch (IOException e) { throw new AssertionError(e); }
   }
 
 //---------------------------------------------------------------------------

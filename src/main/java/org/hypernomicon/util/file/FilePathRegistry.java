@@ -50,6 +50,16 @@ import org.hypernomicon.util.file.deletion.FileDeletion;
  * {@link #populate(FilePath)} is called during database load. It is cleared on database close
  * via {@link #clear()}.
  *
+ * <h2>Associations Follow the Records, Not the Disk</h2>
+ * An association says that a record's path points at a file or folder. It is added or removed only
+ * when that changes: when a {@link HyperPath} is assigned or cleared (a record's expiry clears its
+ * path), when the database loads, and when a folder record moves ({@link #onSubtreeMoved}). Changes
+ * on disk never remove one: eviction (after a deletion, after a file is moved, and when the folder
+ * tree watcher reports a deletion or rename made outside the program) and the periodic cleanup
+ * remove only path cache entries. A record whose file is deleted, or replaced by another file under
+ * the same name (as by a program that saves by writing a new file in the old one's place), still
+ * points at that path, so it stays findable by it, as it is after the next load.
+ *
  * <h2>Key Normalization</h2>
  * Cache keys are full absolute paths normalized via {@link FilenameRules#normalizePath(java.nio.file.Path)},
  * which handles case folding, Unicode composition, trailing-dot stripping, etc.,
@@ -204,22 +214,22 @@ public final class FilePathRegistry implements RegistryAccessor
 //---------------------------------------------------------------------------
 
   /**
-   * Remove a single path from the registry (both path cache and HyperPath associations).
+   * Remove a single path from the path cache. Its HyperPath associations stay (see the class
+   * comment on why a change on disk never removes one).
    */
   void evict(FilePath filePath)
   {
     if (FilePath.isEmpty(filePath)) return;
 
-    String key = FilenameRules.current().normalizeFilePath(filePath);
-    pathCache .remove(key);
-    hyperPaths.remove(key);
+    pathCache.remove(FilenameRules.current().normalizeFilePath(filePath));
   }
 
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
   /**
-   * Remove a directory and all paths under it from the registry.
+   * Remove a directory and all paths under it from the path cache. Their HyperPath associations
+   * stay, as with {@link #evict}.
    */
   void evictSubtree(FilePath dir)
   {
@@ -227,8 +237,7 @@ public final class FilePathRegistry implements RegistryAccessor
 
     NormalizedAncestor normalizedAncestor = new NormalizedAncestor(dir);
 
-    pathCache .keySet().removeIf(normalizedAncestor::contains);
-    hyperPaths.keySet().removeIf(normalizedAncestor::contains);
+    pathCache.keySet().removeIf(normalizedAncestor::contains);
   }
 
 //---------------------------------------------------------------------------
@@ -499,16 +508,14 @@ public final class FilePathRegistry implements RegistryAccessor
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
-  private void cleanup()
+  /**
+   * Remove the path cache entries of paths that no longer exist. Their HyperPath associations stay,
+   * as with {@link #evict}. Package-private so that a unit test can run it without waiting for the
+   * cleanup thread.
+   */
+  void cleanup()
   {
-    pathCache.entrySet().removeIf(entry ->
-    {
-      if (entry.getValue().exists())
-        return false;
-
-      hyperPaths.remove(entry.getKey());
-      return true;
-    });
+    pathCache.values().removeIf(filePath -> filePath.exists() == false);
   }
 
 //---------------------------------------------------------------------------

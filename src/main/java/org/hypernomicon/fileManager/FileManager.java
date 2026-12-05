@@ -1186,8 +1186,7 @@ public final class FileManager extends NonmodalWindow
             .map(AbstractEntityWithPath::getFilePath)
             .toList();
 
-          // Resolve the records now: the deletion evicts the paths from the registry, so the
-          // lookup finds nothing afterward
+          // The records of the files that are in use, by path
 
           Map<FilePath, Set<HyperPath>> relatedPaths = new LinkedHashMap<>();
 

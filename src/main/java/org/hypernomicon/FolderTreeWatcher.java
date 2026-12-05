@@ -542,8 +542,8 @@ public class FolderTreeWatcher
 
             nullSwitch(generalEventHook, hook -> hook.accept(IndexEvent.delete(oldPathInfo.getFilePath(), watcherEvent.isDirectory())));
 
-            // Evict the deleted path (and, for a folder, everything under it) from the registry so
-            // stale entries don't linger
+            // Evict the deleted path (and, for a folder, everything under it) from the registry's path
+            // cache so stale entries don't linger. Records that point at it stay associated with it
 
             nullSwitch(evictionHook, hook -> hook.accept(oldPathInfo.getFilePath()));
 
@@ -568,13 +568,14 @@ public class FolderTreeWatcher
           {
             HyperPath hyperPath = oldPathInfo.getHyperPath();
 
-            // Decide whether the file is tracked before evicting its old path: for pictures and misc.
-            // files, the answer comes from the registry under that path
+            // For pictures and misc. files, whether the file is tracked is answered from the registry
+            // under its old path
 
             boolean inUse = HyperPath.isInUseByRecords(hyperPath);
 
-            // Evict the old path (and, for a folder, everything under it) from the registry; the new
-            // path will be interned via FilePath.of() as needed
+            // Evict the old path (and, for a folder, everything under it) from the registry's path cache;
+            // the new path will be interned via FilePath.of() as needed. Records that point at the old
+            // path stay associated with it until they are reassigned
 
             nullSwitch(evictionHook, hook -> hook.accept(oldPathInfo.getFilePath()));
 

@@ -29,6 +29,7 @@ import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.hypernomicon.model.TestHyperDB;
+import org.hypernomicon.model.items.HyperPath;
 import org.hypernomicon.util.file.deletion.FileDeletion;
 
 //---------------------------------------------------------------------------
@@ -981,6 +982,105 @@ class FilePathRegistryTest
     {
       FileDeletion.clearPostDeletionHooks();
     }
+  }
+
+//---------------------------------------------------------------------------
+//endregion
+//region HyperPath Associations Survive Changes on Disk
+//---------------------------------------------------------------------------
+
+  /**
+   * A HyperPath with no record, standing in for a record's path. The registry holds HyperPaths by
+   * identity, so nothing else about it matters here.
+   */
+  private static HyperPath recordPath() { return new HyperPath(null, null); }
+
+//---------------------------------------------------------------------------
+
+  @Test
+  void evict_keepsHyperPathAssociation() throws IOException
+  {
+    FilePath filePath = new FilePath(Files.createFile(tempDir.resolve("moved.txt")));
+    HyperPath hyperPath = recordPath();
+
+    registry.populate(FilePath.of(tempDir));
+    registry.addHyperPath(filePath, hyperPath);
+
+    registry.evict(filePath);  // As FilePath.filesMove does for a moved file's old path
+
+    assertFalse(registry.contains(filePath), "the path cache entry should be evicted");
+    assertTrue(registry.getHyperPaths(filePath).contains(hyperPath), "the record should stay associated with its path");
+  }
+
+//---------------------------------------------------------------------------
+
+  @Test
+  void evictSubtree_keepsHyperPathAssociations() throws IOException
+  {
+    Path dir = Files.createDirectory(tempDir.resolve("watched"));
+
+    FilePath dirPath   = new FilePath(dir),
+             childPath = new FilePath(Files.createFile(dir.resolve("child.txt")));
+
+    HyperPath dirHyperPath   = recordPath(),
+              childHyperPath = recordPath();
+
+    registry.populate(FilePath.of(tempDir));
+    registry.addHyperPath(dirPath  , dirHyperPath  );
+    registry.addHyperPath(childPath, childHyperPath);
+
+    registry.evictSubtree(dirPath);  // As the folder tree watcher's eviction hook does for an outside deletion
+
+    assertFalse(registry.contains(dirPath  ), "the directory's path cache entry should be evicted");
+    assertFalse(registry.contains(childPath), "the child's path cache entry should be evicted");
+
+    assertTrue(registry.getHyperPaths(dirPath  ).contains(dirHyperPath  ), "the folder's record should stay associated with its path");
+    assertTrue(registry.getHyperPaths(childPath).contains(childHyperPath), "the file's record should stay associated with its path");
+  }
+
+//---------------------------------------------------------------------------
+
+  @Test
+  void fileReplacedUnderSameName_keepsHyperPathAssociation() throws IOException
+  {
+    Path file = Files.createFile(tempDir.resolve("replaced.txt"));
+
+    FilePath filePath = new FilePath(file);
+    HyperPath hyperPath = recordPath();
+
+    registry.populate(FilePath.of(tempDir));  // Also installs the registry's post-deletion hook
+    registry.addHyperPath(filePath, hyperPath);
+
+    // Replace the file the way the overwrite prompt does: delete the old file, then put another in its place
+
+    FileDeletion.ofFile(filePath).nonInteractive().execute();
+
+    assertFalse(registry.contains(filePath), "the post-deletion hook should have evicted the path cache entry");
+
+    Files.writeString(file, "replacement");
+
+    assertTrue(registry.getHyperPaths(filePath).contains(hyperPath), "the record should stay associated with the path its file was replaced at");
+  }
+
+//---------------------------------------------------------------------------
+
+  @Test
+  void cleanup_keepsHyperPathAssociationOfMissingFile() throws IOException
+  {
+    Path file = Files.createFile(tempDir.resolve("missing.txt"));
+
+    FilePath filePath = new FilePath(file);
+    HyperPath hyperPath = recordPath();
+
+    registry.populate(FilePath.of(tempDir));
+    registry.addHyperPath(filePath, hyperPath);
+
+    Files.delete(file);  // Deleted from outside the program, unseen by the registry
+
+    registry.cleanup();
+
+    assertFalse(registry.contains(filePath), "the cleanup should evict the missing file's path cache entry");
+    assertTrue(registry.getHyperPaths(filePath).contains(hyperPath), "the record should stay associated with its path");
   }
 
 //---------------------------------------------------------------------------

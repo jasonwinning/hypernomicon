@@ -21,6 +21,8 @@ import static org.hypernomicon.model.records.RecordType.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Set;
 
 import org.hypernomicon.model.items.HyperPath;
@@ -29,6 +31,7 @@ import org.hypernomicon.model.relations.RelationSet.RelationType;
 import org.hypernomicon.util.file.*;
 
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.io.TempDir;
 
 //---------------------------------------------------------------------------
 
@@ -55,6 +58,14 @@ class HyperPathRegistryTest
   static void setUpOnce()
   {
     db = TestHyperDB.instance();
+  }
+
+//---------------------------------------------------------------------------
+
+  @AfterAll
+  static void tearDownOnce()
+  {
+    TestHyperDB.closeIfOpen();  // Leave no temporary root for the next test class
   }
 
 //---------------------------------------------------------------------------
@@ -232,6 +243,82 @@ class HyperPathRegistryTest
       "Old descendant path should no longer contain the HyperPath");
     assertTrue(registry().getHyperPaths(newChildPath).contains(child.getPath()),
       "New descendant path should contain the re-keyed HyperPath");
+  }
+
+//---------------------------------------------------------------------------
+
+  /**
+   * A file record assigned to a file in another folder. The folder pointer changes before the
+   * filename, so the old path has to be unregistered while the pointer still gives it.
+   */
+  @Test
+  void reassignFileToOtherFolder_oldPathRemoved_newPathRegistered()
+  {
+    HDT_Folder root    = db.getRootFolder(),
+               folderA = db.createNewBlankRecord(hdtFolder),
+               folderB = db.createNewBlankRecord(hdtFolder);
+
+    folderA.getPath().assign(root, FilePath.of("folderA"));
+    folderB.getPath().assign(root, FilePath.of("folderB"));
+
+    HDT_MiscFile miscFile = db.createNewBlankRecord(hdtMiscFile);
+
+    miscFile.getPath().assign(folderA, FilePath.of("first.txt"));
+    FilePath oldPath = miscFile.filePath();
+
+    miscFile.getPath().assign(folderB, FilePath.of("second.txt"));
+    FilePath newPath = miscFile.filePath();
+
+    assertFalse(registry().getHyperPaths(oldPath).contains(miscFile.getPath()),
+      "Old path should no longer contain the HyperPath");
+    assertNull(HyperPath.existingFileRecordAt(oldPath),
+      "No record should be found at the old path");
+    assertTrue(registry().getHyperPaths(newPath).contains(miscFile.getPath()),
+      "New path should contain the HyperPath");
+  }
+
+//---------------------------------------------------------------------------
+
+  /**
+   * A file record's file moved to another folder through {@link HyperPath#moveToFolder}. A
+   * different file that later arrives at the old path is not taken for the moved record's file.
+   */
+  @Test
+  void moveFileToOtherFolder_oldPathRemoved_newPathRegistered(@TempDir Path rootDir) throws Exception
+  {
+    db.closeAndOpen(FilePath.of(rootDir));
+
+    HDT_Folder root    = db.getRootFolder(),
+               folderA = db.createNewBlankRecord(hdtFolder),
+               folderB = db.createNewBlankRecord(hdtFolder);
+
+    folderA.getPath().assign(root, FilePath.of("folderA"));
+    folderB.getPath().assign(root, FilePath.of("folderB"));
+
+    Files.createDirectories(folderA.filePath().toPath());
+    Files.createDirectories(folderB.filePath().toPath());
+
+    HDT_MiscFile miscFile = db.createNewBlankRecord(hdtMiscFile);
+    miscFile.getPath().assign(folderA, FilePath.of("moved.txt"));
+
+    FilePath oldPath = miscFile.filePath();
+    Files.writeString(oldPath.toPath(), "moved content");
+
+    assertTrue(miscFile.getPath().moveToFolder(folderB.getID(), false, false, null), "The move should succeed");
+
+    FilePath newPath = miscFile.filePath();
+
+    assertEquals(folderB.filePath().resolve("moved.txt"), newPath, "The record should follow its file");
+    assertEquals("moved content", Files.readString(newPath.toPath()));
+
+    Files.writeString(oldPath.toPath(), "unrelated content");
+
+    assertFalse(registry().getHyperPaths(oldPath).contains(miscFile.getPath()),
+      "Old path should no longer contain the HyperPath");
+    assertNull(HyperPath.existingFileRecordAt(oldPath),
+      "A different file at the old path should have no record");
+    assertTrue(registry().getHyperPaths(newPath).contains(miscFile.getPath()),
+      "New path should contain the HyperPath");
   }
 
 //---------------------------------------------------------------------------

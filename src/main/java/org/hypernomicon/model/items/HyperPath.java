@@ -340,9 +340,8 @@ public class HyperPath
    * @param filePath       The filesystem path of the directory. A path that has a folder record is
    *                       taken as a directory's whether or not the directory still exists on disk.
    *                       Otherwise, if it points to a file rather than a directory, it is normalized
-   *                       to the containing directory first; a vanished directory whose record has
-   *                       been evicted from the registry can't be told from a file's path and so
-   *                       resolves to its parent folder.
+   *                       to the containing directory first; a vanished directory that has no folder
+   *                       record can't be told from a file's path and so resolves to its parent folder.
    * @param doCreateRecord If {@code true}, create new folder records as needed for this path and
    *                       any ancestor paths that lack records. If {@code false}, only return an
    *                       existing record or {@code null}.
@@ -583,6 +582,12 @@ public class HyperPath
 
   private void assignInternal(HDT_Folder parentFolder, FilePath nameOnly)
   {
+    // Unregister while the folder pointer still gives the old path. Once the pointer has changed,
+    // filePath() combines the new folder with the old name, so the unregistering in assignNameInternal
+    // removes nothing when the folder changes
+
+    unregisterCurrentPath();
+
     if (folderPtr == null)
     {
       if (record != null)
@@ -604,17 +609,7 @@ public class HyperPath
     // During load (registryAccessor null): just set fileName, no registry interaction.
     // After load (registryAccessor set): update registry associations and remove duplicates.
 
-    if (registryAccessor != null)
-    {
-      // Unregister old path
-
-      if (FilePath.isEmpty(fileName) == false)
-      {
-        FilePath oldPath = filePath();
-        if (FilePath.isEmpty(oldPath) == false)
-          registryAccessor.removeHyperPath(oldPath, this);
-      }
-    }
+    unregisterCurrentPath();
 
     // Store filenames in canonical NFC form. Composition (NFC vs NFD) is an OS/filesystem
     // presentation artifact (macOS reports NFD on read, Windows/NTFS reports NFC), never a
@@ -650,6 +645,23 @@ public class HyperPath
           registryAccessor.removeHyperPath(newPath, path);
       });
     }
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /**
+   * Remove this HyperPath's association with the path it currently resolves to. The path comes
+   * from the folder pointer and the filename as they stand, so call this before changing either.
+   * Does nothing during load, when the registry is not yet set.
+   */
+  private void unregisterCurrentPath()
+  {
+    if ((registryAccessor == null) || FilePath.isEmpty(fileName)) return;
+
+    FilePath oldPath = filePath();
+    if (FilePath.isEmpty(oldPath) == false)
+      registryAccessor.removeHyperPath(oldPath, this);
   }
 
 //---------------------------------------------------------------------------
