@@ -4,7 +4,7 @@
   <groupId>org.hypernomicon</groupId>
   <artifactId>hypernomicon</artifactId>
   <packaging>jar</packaging>
-  <version>1.36.1</version>
+  <version>1.37</version>
   <name>Hypernomicon</name>
   <url>https://hypernomicon.org</url>
   <inceptionYear>2012</inceptionYear>
@@ -23,7 +23,7 @@
     <mainClass>org.hypernomicon.Main</mainClass>
     <maven.compiler.release>25</maven.compiler.release>
     <javafx.version>27.0.1.1</javafx.version>
-    <jxbrowser.version>9.6.0</jxbrowser.version>
+    <jxbrowser.version>9.6.1</jxbrowser.version>
     <lucene.version>10.5.2</lucene.version>
   </properties>
 
@@ -54,7 +54,7 @@
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-enforcer-plugin</artifactId>
-        <version>3.6.3</version>
+        <version>3.7.0</version>
         <executions>
           <execution>
             <id>enforce-maven</id>
@@ -77,7 +77,7 @@
       <plugin>
         <groupId>org.codehaus.mojo</groupId>
         <artifactId>versions-maven-plugin</artifactId>
-        <version>2.22.0</version>
+        <version>2.23.0</version>
         <configuration>
           <generateBackupPoms>false</generateBackupPoms>
           <rulesUri>file:///${project.basedir}/versions-rules.xml</rulesUri>
@@ -152,7 +152,7 @@
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-surefire-plugin</artifactId>
-        <version>3.6.0</version>
+        <version>3.6.1</version>
         <configuration>
           <skipTests>true</skipTests>
         </configuration>
