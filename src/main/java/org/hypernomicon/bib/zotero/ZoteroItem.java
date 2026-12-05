@@ -285,7 +285,12 @@ public class ZoteroItem extends BibEntry<ZoteroItem, ZoteroCollection> implement
 
   private static final String entryTypeKey = "itemType";
 
-  private static final List<String> titleKeyList = List.of
+  /**
+   * These are listed in order of priority; the first of these that a template contains
+   * is treated as that Zotero item type's field key for bfContainerTitle.
+   * journalArticle has both publicationTitle and seriesTitle, so publicationTitle wins.
+   */
+  static final List<String> titleKeyList = List.of
   (
     "publicationTitle", "bookTitle"   , "encyclopediaTitle", "proceedingsTitle", "dictionaryTitle",
     "forumTitle",       "programTitle", "websiteTitle"     , "blogTitle"       , "seriesTitle"
@@ -499,15 +504,7 @@ public class ZoteroItem extends BibEntry<ZoteroItem, ZoteroCollection> implement
 
     switch (bibFieldEnum)
     {
-      case bfTitle : return convertMultiLineStrToStrList(getFieldText(getFieldKey(bibFieldEnum)), false);
-
-      case bfContainerTitle :
-
-        String                        containerTitle = getFieldText("publicationTitle");
-        if (containerTitle.isEmpty()) containerTitle = getFieldText("bookTitle");
-        if (containerTitle.isEmpty()) containerTitle = getFieldText("seriesTitle");
-
-        return convertMultiLineStrToStrList(containerTitle, false);
+      case bfContainerTitle : case bfTitle : return convertMultiLineStrToStrList(getFieldText(getFieldKey(bibFieldEnum)), false);
 
       case bfMisc : return convertMultiLineStrToStrList(getFieldText(getFieldKey(bibFieldEnum)), true);
 
