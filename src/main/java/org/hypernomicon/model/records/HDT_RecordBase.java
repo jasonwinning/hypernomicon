@@ -77,7 +77,10 @@ public abstract class HDT_RecordBase implements HDT_Record
   @Override public final boolean hasStoredState()          { return xmlState.stored; }
   @Override public final void updateSortKey()              { dataset.setKey(getID(), makeSortKey()); }
   @Override public final HDI_Schema getSchema(Tag tag)     { return nullSwitch(items.get(tag), null, HDI_Base::getSchema); }
+  @Override public final boolean hasTag(Tag tag)           { return isNameTag(tag) || items.containsKey(tag); }
   @Override public final RecordType getType()              { return type; }
+
+  private boolean isNameTag(Tag tag)                       { return (tag == type.getNameTag()) || (tag == tagName); }  // Every record answers to these with its name
 
   @Override public String name()                           { return name.get(); }
 
@@ -660,7 +663,7 @@ public abstract class HDT_RecordBase implements HDT_Record
 
   @Override public String resultTextForTag(Tag tag, boolean limitTo20Items, boolean engChar)
   {
-    String str = (tag == type.getNameTag()) || (tag == tagName) ?
+    String str = isNameTag(tag) ?
       defaultCellText()
     :
       nullSwitch(items.get(tag), "", item -> item.getResultTextForTag(tag, limitTo20Items));
@@ -673,7 +676,7 @@ public abstract class HDT_RecordBase implements HDT_Record
 
   @Override public int resultCount(Tag tag)
   {
-    return (tag == type.getNameTag()) || (tag == tagName) ?
+    return isNameTag(tag) ?
       (defaultCellText().isBlank() ? 0 : 1)
     :
       nullSwitch(items.get(tag), -1, item -> item.getResultCount(tag));

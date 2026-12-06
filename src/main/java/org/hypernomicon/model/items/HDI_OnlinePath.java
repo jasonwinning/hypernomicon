@@ -219,7 +219,10 @@ public class HDI_OnlinePath extends HDI_OnlineBase<HDI_OfflinePath>
 
   @Override public int getResultCount(Tag tag)
   {
-    return hyperPath.isEmpty() ? 0 : 1;
+    return HyperPath.FOLDER_TAGS.contains(tag) ?
+      db.getObjectList(relType, recordWithPath, false).size()  // The root folder's path is not empty, but it has no parent folder
+    :
+      (hyperPath.isEmpty() ? 0 : 1);
   }
 
 //---------------------------------------------------------------------------

@@ -332,11 +332,7 @@ class QueryWhereField extends RecordQuery
         Tag tag = Tag.getTag(getCellID(op1));
 
         if (objType != hdtNone)
-        {
-          HDI_Schema schema = record.getSchema(tag);
-
-          return (schema != null) && (db.getObjectList(schema.relType(), record, true).isEmpty() == (operator == itemOpEmpty));
-        }
+          return (record.resultCount(tag) == 0) == (operator == itemOpEmpty);  // Every value counts, including an author with no person record
 
         HyperDataCategory cat = nullSwitch(db.getSchema(record.getType(), tag), null, HDI_Schema::category);
 
@@ -361,9 +357,14 @@ class QueryWhereField extends RecordQuery
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
+  /**
+   * A record whose type has no such field is selected by no operator, not even one that an empty value
+   * would satisfy, such as "Doesn't contain text" or "Is empty". This matters when the row's query type
+   * is any records.
+   */
   @Override public boolean evaluate(HDT_Record record, HyperTableRow row, HyperTableCell op1, HyperTableCell op2, HyperTableCell op3)
   {
-    return evaluateOperator(op2, record, row, op1, op2, op3);
+    return record.hasTag(Tag.getTag(getCellID(op1))) && evaluateOperator(op2, record, row, op1, op2, op3);
   }
 
 //---------------------------------------------------------------------------

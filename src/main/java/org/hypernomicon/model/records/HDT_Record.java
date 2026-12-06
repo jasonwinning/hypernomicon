@@ -62,6 +62,13 @@ public interface HDT_Record
   HDI_Schema getSchema(Tag tag);
   String resultTextForTag(Tag tag, boolean limitTo20Items, boolean engChar);
   int resultCount(Tag tag);
+
+  /**
+   * Whether this record has the field the tag names: its name, or an item of its record type. For any
+   * other tag, {@link #resultTextForTag resultTextForTag} gives empty text and {@link #resultCount resultCount} -1.
+   */
+  boolean hasTag(Tag tag);
+
   boolean getTagBoolean(Tag tag);
   Ternary getTagTernary(Tag tag);
   Set<Tag> getAllTags();
