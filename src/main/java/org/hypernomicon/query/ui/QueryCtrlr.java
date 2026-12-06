@@ -918,7 +918,7 @@ public final class QueryCtrlr extends QuerySubCtrlr
 
         try
         {
-          BoolExpression expr = BoolExpression.create(tfCustomLogic.getText());
+          BoolExpression expr = customLogic ? BoolExpression.create(tfCustomLogic.getText()) : null;
 
           while (recordIterator.hasNext())
           {
