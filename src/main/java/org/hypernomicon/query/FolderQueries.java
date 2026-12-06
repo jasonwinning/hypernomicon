@@ -21,6 +21,7 @@ import static org.hypernomicon.App.debugging;
 import static org.hypernomicon.model.HyperDB.db;
 
 import java.util.*;
+import java.util.function.Supplier;
 
 import org.hypernomicon.model.records.HDT_Folder;
 import org.hypernomicon.query.Query.FilteredFolderQuery;
@@ -43,9 +44,9 @@ public final class FolderQueries
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
-  public static void addQueries(List<Query<?>> allQueries)
+  public static void addQueries(List<Supplier<Query<?>>> queryFactories)
   {
-    if (debugging()) allQueries.add(new FilteredFolderQuery(QUERY_DUPLICATE_FOLDERS, "that are duplicate folders")
+    if (debugging()) queryFactories.add(() -> new FilteredFolderQuery(QUERY_DUPLICATE_FOLDERS, "that are duplicate folders")
     {
       @Override public boolean evaluate(HDT_Folder folder, HyperTableRow row, HyperTableCell op1, HyperTableCell op2, HyperTableCell op3)
       {

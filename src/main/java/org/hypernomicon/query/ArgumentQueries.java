@@ -28,6 +28,7 @@ import static org.hypernomicon.util.Util.*;
 import static org.hypernomicon.view.cellValues.HyperTableCell.*;
 
 import java.util.List;
+import java.util.function.Supplier;
 
 //---------------------------------------------------------------------------
 
@@ -44,9 +45,9 @@ public final class ArgumentQueries
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
-  public static void addQueries(List<Query<?>> allQueries)
+  public static void addQueries(List<Supplier<Query<?>>> queryFactories)
   {
-    if (debugging() && Boolean.FALSE) allQueries.add(new ArgumentQuery(QUERY_SOURCES_AT_LEAST, "with at least ___ sources")
+    if (debugging() && Boolean.FALSE) queryFactories.add(() -> new ArgumentQuery(QUERY_SOURCES_AT_LEAST, "with at least ___ sources")
     {
       @Override public boolean initRow(HyperTableRow row, VariablePopulator vp1, VariablePopulator vp2, VariablePopulator vp3)
       {

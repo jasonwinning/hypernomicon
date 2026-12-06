@@ -636,7 +636,8 @@ public class QueriesTabCtrlr extends HyperTab<HDT_Record, HDT_Record>
       return;
     }
 
-    QueryRegistry.all().stream().filter(query -> query.show(newType, newType.getRecordType())).forEach(query -> pop.addQuery(row, query));
+    QueryRegistry.all().stream().filter(query -> query.show(newType, newType.getRecordType()))
+                                .forEach(query -> pop.addQuery(row, QueryRegistry.newInstance(query.getID())));
   }
 
 //---------------------------------------------------------------------------

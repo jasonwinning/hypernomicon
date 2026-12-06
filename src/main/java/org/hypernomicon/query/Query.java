@@ -103,7 +103,9 @@ public abstract class Query<HDT_T extends HDT_Record>
    * This function is called when the query begins execution, immediately before the first
    * record is evaluated. Any setup needed for the query to run should be performed here,
    * and anything that needs to be undone as a result of this function should be performed
-   * in {@link Query#cleanup(State state) cleanup}.
+   * in {@link Query#cleanup(State state) cleanup}. Each row of a query tab has its own instance
+   * of the query (see {@link QueryRegistry#newInstance(int) newInstance}), so what this function
+   * prepares from the operands can be kept in fields for {@link #evaluate evaluate}.
    * @param op1 First query operand
    * @param op2 Second query operand
    * @param op3 Third query operand

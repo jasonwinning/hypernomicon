@@ -27,6 +27,7 @@ import static org.hypernomicon.view.cellValues.HyperTableCell.*;
 
 import java.util.*;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 import org.apache.commons.lang3.mutable.MutableBoolean;
 import org.hypernomicon.model.Exceptions.HDB_InternalError;
@@ -75,9 +76,9 @@ public final class GeneralQueries
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
-  public static void addQueries(List<Query<?>> allQueries)
+  public static void addQueries(List<Supplier<Query<?>>> queryFactories)
   {
-    allQueries.add(new RecordQuery(QUERY_WITH_NAME_CONTAINING, "with name containing")
+    queryFactories.add(() -> new RecordQuery(QUERY_WITH_NAME_CONTAINING, "with name containing")
     {
       private String queryText;
 
@@ -115,7 +116,7 @@ public final class GeneralQueries
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
-    allQueries.add(new RecordQuery(QUERY_ANY_FIELD_CONTAINS, "where any field contains")
+    queryFactories.add(() -> new RecordQuery(QUERY_ANY_FIELD_CONTAINS, "where any field contains")
     {
       private String queryText;
 
@@ -153,7 +154,7 @@ public final class GeneralQueries
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
-    allQueries.add(new RecordQuery(QUERY_LIST_ALL, "list all records")
+    queryFactories.add(() -> new RecordQuery(QUERY_LIST_ALL, "list all records")
     {
       @Override public boolean initRow(HyperTableRow row, VariablePopulator vp1, VariablePopulator vp2, VariablePopulator vp3)
       {
@@ -174,7 +175,7 @@ public final class GeneralQueries
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
-    allQueries.add(new RecordQuery(QUERY_RECORD_TYPE, "record type equals")
+    queryFactories.add(() -> new RecordQuery(QUERY_RECORD_TYPE, "record type equals")
     {
       @Override public boolean initRow(HyperTableRow row, VariablePopulator vp1, VariablePopulator vp2, VariablePopulator vp3)
       {
@@ -193,16 +194,16 @@ public final class GeneralQueries
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
-    allQueries.add(new QueryWhereField(QUERY_WHERE_FIELD, "where field"));
+    queryFactories.add(() -> new QueryWhereField(QUERY_WHERE_FIELD, "where field"));
 
-    allQueries.add(new QueryWhereBibField(QUERY_WHERE_BIB_FIELD, "where bibliographic field"));
+    queryFactories.add(() -> new QueryWhereBibField(QUERY_WHERE_BIB_FIELD, "where bibliographic field"));
 
-    allQueries.add(new QueryWhereRelative(QUERY_WHERE_RELATIVE, "where set of records related by being"));
+    queryFactories.add(() -> new QueryWhereRelative(QUERY_WHERE_RELATIVE, "where set of records related by being"));
 
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
-    allQueries.add(new FilteredRecordQuery(QUERY_RECORD_EQUALS, "show specified record")
+    queryFactories.add(() -> new FilteredRecordQuery(QUERY_RECORD_EQUALS, "show specified record")
     {
       @Override public boolean isRecordOperand(int opNum) { return opNum == 2; }
 
@@ -234,14 +235,14 @@ public final class GeneralQueries
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
-    allQueries.add(new QueryWhereKeyWorks(QUERY_WHERE_KEY_WORKS, "where key works"));
+    queryFactories.add(() -> new QueryWhereKeyWorks(QUERY_WHERE_KEY_WORKS, "where key works"));
 
-    allQueries.add(new QueryWhereDisplayedRecords(QUERY_WHERE_DISPLAYED_RECORDS, "where displayed records"));
+    queryFactories.add(() -> new QueryWhereDisplayedRecords(QUERY_WHERE_DISPLAYED_RECORDS, "where displayed records"));
 
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
-    allQueries.add(new FilteredRecordQuery(QUERY_ASSOCIATED_WITH_PHRASE, "show the record(s) this phrase would link to")
+    queryFactories.add(() -> new FilteredRecordQuery(QUERY_ASSOCIATED_WITH_PHRASE, "show the record(s) this phrase would link to")
     {
       @Override public boolean initRow(HyperTableRow row, VariablePopulator vp1, VariablePopulator vp2, VariablePopulator vp3)
       {
@@ -267,7 +268,7 @@ public final class GeneralQueries
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
-    allQueries.add(new RecordQuery(QUERY_LINKING_TO_RECORD, "with description linking to record")
+    queryFactories.add(() -> new RecordQuery(QUERY_LINKING_TO_RECORD, "with description linking to record")
     {
       @Override public boolean isRecordOperand(int opNum) { return opNum == 2; }
 
@@ -311,7 +312,7 @@ public final class GeneralQueries
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
-    allQueries.add(new FilteredRecordQuery(QUERY_MATCHING_RECORD, "with any text that would link to this record")
+    queryFactories.add(() -> new FilteredRecordQuery(QUERY_MATCHING_RECORD, "with any text that would link to this record")
     {
       @Override public boolean isRecordOperand(int opNum) { return opNum == 2; }
 
@@ -359,7 +360,7 @@ public final class GeneralQueries
   //---------------------------------------------------------------------------
   //---------------------------------------------------------------------------
 
-    allQueries.add(new FilteredRecordQuery(QUERY_MATCHING_WORK_OR_SUBWORKS, "with any text that would link to this work or its child works")
+    queryFactories.add(() -> new FilteredRecordQuery(QUERY_MATCHING_WORK_OR_SUBWORKS, "with any text that would link to this work or its child works")
     {
       @Override public boolean isRecordOperand(int opNum) { return opNum == 1; }
 
@@ -424,7 +425,7 @@ public final class GeneralQueries
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
-    allQueries.add(new RecordQuery(QUERY_MATCHING_STRING, "with any text that would link to a record having this search key")
+    queryFactories.add(() -> new RecordQuery(QUERY_MATCHING_STRING, "with any text that would link to a record having this search key")
     {
       private Function<String, Iterable<Keyword>> keywordLookup = null;
 
@@ -464,7 +465,7 @@ public final class GeneralQueries
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
-    allQueries.add(new RecordQuery(QUERY_MENTIONED_BY, "that are mentioned by record")
+    queryFactories.add(() -> new RecordQuery(QUERY_MENTIONED_BY, "that are mentioned by record")
     {
       @Override public boolean isRecordOperand(int opNum) { return opNum == 2; }
 
@@ -506,7 +507,7 @@ public final class GeneralQueries
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
-    allQueries.add(new RecordQuery(QUERY_WITH_ORPHANED_IMG_REFS, "with img tag pointing to non-existing Misc. File record")
+    queryFactories.add(() -> new RecordQuery(QUERY_WITH_ORPHANED_IMG_REFS, "with img tag pointing to non-existing Misc. File record")
     {
       @Override public boolean initRow(HyperTableRow row, VariablePopulator vp1, VariablePopulator vp2, VariablePopulator vp3)
       {

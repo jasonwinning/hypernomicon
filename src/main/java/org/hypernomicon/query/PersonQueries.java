@@ -28,6 +28,7 @@ import static org.hypernomicon.model.HyperDB.db;
 import static org.hypernomicon.model.Tag.*;
 
 import java.util.List;
+import java.util.function.Supplier;
 
 //---------------------------------------------------------------------------
 
@@ -44,9 +45,9 @@ public final class PersonQueries
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
-  public static void addQueries(List<Query<?>> allQueries)
+  public static void addQueries(List<Supplier<Query<?>>> queryFactories)
   {
-    if (debugging()) allQueries.add(new PersonQuery(QUERY_SET_DECEASED_AS_PAST, "Set deceased people as past members of institutions")
+    if (debugging()) queryFactories.add(() -> new PersonQuery(QUERY_SET_DECEASED_AS_PAST, "Set deceased people as past members of institutions")
     {
       @Override public boolean evaluate(HDT_Person person, HyperTableRow row, HyperTableCell op1, HyperTableCell op2, HyperTableCell op3)
       {

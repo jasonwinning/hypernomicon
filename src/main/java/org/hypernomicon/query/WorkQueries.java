@@ -32,6 +32,7 @@ import static org.hypernomicon.util.Util.*;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 
 import org.hypernomicon.bib.data.PDFBibData;
 import org.hypernomicon.model.records.*;
@@ -56,9 +57,9 @@ public final class WorkQueries
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
-  public static void addQueries(List<Query<?>> allQueries)
+  public static void addQueries(List<Supplier<Query<?>>> queryFactories)
   {
-    allQueries.add(new WorkQuery(QUERY_LIKELY_EDITED_VOLS, "likely edited volumes")
+    queryFactories.add(() -> new WorkQuery(QUERY_LIKELY_EDITED_VOLS, "likely edited volumes")
     {
       @Override public boolean evaluate(HDT_Work work, HyperTableRow row, HyperTableCell op1, HyperTableCell op2, HyperTableCell op3)
       {
@@ -87,7 +88,7 @@ public final class WorkQueries
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
-    allQueries.add(new WorkQuery(QUERY_WORK_NEEDING_PAGE_NUMBERS, "in a PDF with one or more other works, missing page number(s)")
+    queryFactories.add(() -> new WorkQuery(QUERY_WORK_NEEDING_PAGE_NUMBERS, "in a PDF with one or more other works, missing page number(s)")
     {
       @Override public boolean evaluate(HDT_Work work, HyperTableRow row, HyperTableCell op1, HyperTableCell op2, HyperTableCell op3)
       {
@@ -107,7 +108,7 @@ public final class WorkQueries
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
-    if (debugging()) allQueries.add(new WorkQuery(QUERY_ANALYZE_METADATA, "analyze pdf metadata")
+    if (debugging()) queryFactories.add(() -> new WorkQuery(QUERY_ANALYZE_METADATA, "analyze pdf metadata")
     {
       private List<List<String>> csvFile;
       private final FilePath csvFilePath = testDir().resolve("work-metadata").resolve("data.csv");
