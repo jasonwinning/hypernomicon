@@ -58,9 +58,9 @@ public final class GeneralQueries
 
   public static final int  QUERY_WITH_NAME_CONTAINING      =  1,  // "with name containing"
                            QUERY_ANY_FIELD_CONTAINS        =  2,  // "where any field contains"
-                           QUERY_LIST_ALL                  =  3;  // "list all records"
-  private static final int QUERY_WHERE_FIELD               =  4,  // "where field"
-                           QUERY_WHERE_RELATIVE            =  5,  // "where set of records related by being"
+                           QUERY_LIST_ALL                  =  3,  // "list all records"
+                           QUERY_WHERE_FIELD               =  4;  // "where field"
+  private static final int QUERY_WHERE_RELATIVE            =  5,  // "where set of records related by being"
                            QUERY_WHERE_KEY_WORKS           =  6,  // "where key works"
                            QUERY_RECORD_TYPE               =  7,  // "record type equals"
                            QUERY_RECORD_EQUALS             =  8,  // "show specified record"

@@ -19,6 +19,7 @@ package org.hypernomicon.query.ui;
 
 import static org.hypernomicon.App.*;
 import static org.hypernomicon.model.HyperDB.db;
+import static org.hypernomicon.model.Tag.*;
 import static org.hypernomicon.model.records.RecordType.*;
 import static org.hypernomicon.previewWindow.PreviewWindow.PreviewSource.*;
 import static org.hypernomicon.query.GeneralQueries.*;
@@ -52,6 +53,7 @@ import org.hypernomicon.query.QueryType;
 import org.hypernomicon.query.reports.ReportEngine;
 import org.hypernomicon.query.reports.ReportTable;
 import org.hypernomicon.query.sources.*;
+import org.hypernomicon.testTools.FXTestSequencer;
 import org.hypernomicon.view.HyperFavorites.QueryFavorite;
 import org.hypernomicon.view.HyperFavorites.QueryRow;
 import org.hypernomicon.view.cellValues.GenericNonRecordHTC;
@@ -61,6 +63,7 @@ import org.hypernomicon.view.populators.*;
 import org.hypernomicon.view.populators.QueryPopulator.QueryCell;
 import org.hypernomicon.view.wrappers.*;
 import org.hypernomicon.view.wrappers.OneTouchExpandableWrapper.CollapsedState;
+import org.hypernomicon.util.PopupRobot;
 import org.hypernomicon.util.boolEvaluator.BoolEvaluator;
 import org.hypernomicon.util.boolEvaluator.BoolExpression;
 
@@ -75,6 +78,8 @@ import javafx.geometry.Pos;
 import javafx.scene.control.*;
 import javafx.scene.layout.AnchorPane;
 import javafx.scene.web.WebView;
+
+import static org.junit.jupiter.api.Assertions.*;
 
 //---------------------------------------------------------------------------
 
@@ -570,20 +575,7 @@ public final class QueryCtrlr extends QuerySubCtrlr
 
       if (ctrlr.showModal() == false) return;
 
-      fav = tgLogic.getSelectedToggle() == btnCustom ?
-        new QueryFavorite(ctrlr.getNewName(), ctrlr.getAutoExec(), tfCustomLogic.getText().strip(), false)
-      :
-        new QueryFavorite(ctrlr.getNewName(), ctrlr.getAutoExec(), "", tgLogic.getSelectedToggle() == btnOr);
-
-      htFields.dataRows().forEach(row ->
-      {
-        QueryRow queryRow = new QueryRow();
-
-        for (int colNdx = QUERY_TYPE_COL_NDX; colNdx <= OPERAND_3_COL_NDX; colNdx++)
-          queryRow.cells[colNdx - QUERY_TYPE_COL_NDX] = HyperTableCell.clone(row.getCell(colNdx));
-
-        fav.rows.add(queryRow);
-      });
+      fav = favoriteFromFields(ctrlr.getNewName(), ctrlr.getAutoExec());
 
       ui.mnuQueries.getItems().add(fav);
 
@@ -617,6 +609,38 @@ public final class QueryCtrlr extends QuerySubCtrlr
     }
 
     ui.updateFavorites();
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /**
+   * Returns a new favorite holding this tab's rows and its And, Or or custom logic. Each cell is kept as
+   * its ID, text and record type alone, as a favorite read back from the database's settings holds it, so
+   * the favorite holds no query instance or operator cell of this tab's; reopening it matches each cell to
+   * the new row's own choices by ID.
+   */
+  private QueryFavorite favoriteFromFields(String name, boolean autoExec)
+  {
+    QueryFavorite newFav = tgLogic.getSelectedToggle() == btnCustom ?
+      new QueryFavorite(name, autoExec, tfCustomLogic.getText().strip(), false)
+    :
+      new QueryFavorite(name, autoExec, "", tgLogic.getSelectedToggle() == btnOr);
+
+    htFields.dataRows().forEach(row ->
+    {
+      QueryRow queryRow = new QueryRow();
+
+      for (int colNdx = QUERY_TYPE_COL_NDX; colNdx <= OPERAND_3_COL_NDX; colNdx++)
+      {
+        HyperTableCell cell = row.getCell(colNdx);
+        queryRow.setCell(colNdx - QUERY_TYPE_COL_NDX, getCellID(cell), getCellText(cell), getCellType(cell));
+      }
+
+      newFav.rows.add(queryRow);
+    });
+
+    return newFav;
   }
 
 //---------------------------------------------------------------------------
@@ -1266,6 +1290,196 @@ public final class QueryCtrlr extends QuerySubCtrlr
   {
     saveColumnWidths();
     tabPane.getTabs().remove(getTab());
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /**
+   * Runs an automated test sequence covering a query favorite reopened in a new query tab. Invoked from
+   * the Test Console with the transient test database loaded.
+   * <p>
+   * The favorite is saved from a tab with two "where field" rows for work records, each searching titles
+   * for its own text, combined with Or. That tab is never run, so its query instances never receive any
+   * search text. The favorite keeps only each cell's ID, text and record type (see
+   * {@link #favoriteFromFields favoriteFromFields}), and each row of the tab the favorite reopens in must
+   * run with an instance of its own: a row evaluating through the original tab's instance would search
+   * with no text, and rows sharing one instance would both search for the last row's text.
+   */
+  public static void runTests()
+  {
+    if (db.isOffline())
+    {
+      errorPopup("No database is currently loaded.");
+      return;
+    }
+
+    PopupRobot.setActive(true);
+    PopupRobot.clear();
+
+    HDT_Work alphaWork   = db.createNewBlankRecord(hdtWork),
+             bravoWork   = db.createNewBlankRecord(hdtWork),
+             charlieWork = db.createNewBlankRecord(hdtWork);
+
+    alphaWork  .setName("Query favorite test alpha");
+    bravoWork  .setName("Query favorite test bravo");
+    charlieWork.setName("Query favorite test charlie");
+
+    List<String> rowTexts = List.of("favorite test alpha", "favorite test bravo");
+
+    // Cross-step state: the tab the favorite is saved from, the favorite, and the tab it reopens in
+
+    QueryCtrlr[] savedFromTab = new QueryCtrlr[1], reopenedTab = new QueryCtrlr[1];
+    QueryFavorite[] favorite = new QueryFavorite[1];
+
+    FXTestSequencer seq = new FXTestSequencer();
+
+    seq.setFinalizer(() -> runDelayedInFXThread(1, 200, () ->
+    {
+      for (QueryCtrlr ctrlr : Arrays.asList(reopenedTab[0], savedFromTab[0]))
+      {
+        if ((ctrlr == null) || (ctrlr.tabPane.getTabs().contains(ctrlr.getTab()) == false)) continue;
+
+        ctrlr.tabPane.getSelectionModel().select(ctrlr.getTab());
+        ctrlr.queriesTabCtrlr.closeCurrentView();
+      }
+
+      PopupRobot.setActive(false);
+      PopupRobot.clear();
+
+      db.deleteRecord(alphaWork);
+      db.deleteRecord(bravoWork);
+      db.deleteRecord(charlieWork);
+    }));
+
+    seq.setDelayMS(400)
+
+      // Open a new query tab (showSearch with doSearch false opens and selects one without filling in its
+      // rows), give it the two rows and Or logic, and save the favorite from it
+
+      .thenRun(() ->
+      {
+        QueryCtrlr previous = ui.queryHyperTab().curQueryCtrlr();
+
+        ui.showSearch(false, qtWorks, QUERY_WHERE_FIELD, null, null, null, "");
+
+        QueryCtrlr ctrlr = ui.queryHyperTab().curQueryCtrlr();
+
+        assertNotNull(ctrlr, "No query tab was opened.");
+        assertNotSame(previous, ctrlr, "No new query tab was opened.");
+
+        savedFromTab[0] = ctrlr;
+
+        ctrlr.disableAutoShowDropdownList = true;
+        ctrlr.htFields.clear();
+
+        rowTexts.forEach(text ->
+        {
+          HyperTableRow row = ctrlr.htFields.newDataRow();
+
+          ctrlr.htFields.selectID(QUERY_TYPE_COL_NDX, row, qtWorks.getCode());
+          ctrlr.htFields.selectID(QUERY_COL_NDX     , row, QUERY_WHERE_FIELD);
+          ctrlr.htFields.selectID(OPERAND_1_COL_NDX , row, tagTitle.num);
+          ctrlr.htFields.selectID(OPERAND_2_COL_NDX , row, itemOpContain.favID);
+
+          row.setCellValue(OPERAND_3_COL_NDX, new GenericNonRecordHTC(text, hdtNone));
+        });
+
+        ctrlr.disableAutoShowDropdownList = false;
+        ctrlr.tgLogic.selectToggle(ctrlr.btnOr);
+
+        assertTitleContainsRows(ctrlr, rowTexts, "original tab");
+
+        favorite[0] = ctrlr.favoriteFromFields("Query favorite test", false);
+      })
+
+      // Reopen the favorite the way its Favorites menu item does; with auto-execute off, it is not run
+
+      .thenRunAfterDelay(() ->
+      {
+        QueryCtrlr previous = ui.queryHyperTab().curQueryCtrlr();
+
+        favorite[0].fire();
+
+        QueryCtrlr ctrlr = ui.queryHyperTab().curQueryCtrlr();
+
+        assertNotNull(ctrlr, "Reopening the favorite did not open a query tab.");
+        assertNotSame(previous, ctrlr, "Reopening the favorite did not open a new query tab.");
+
+        reopenedTab[0] = ctrlr;
+      })
+
+      // The favorite holds no cell tied to a query instance, the reopened rows match the saved ones, and
+      // each has a query instance of its own rather than the one in the same row of the tab the favorite
+      // was saved from
+
+      .thenRunAfterDelay(() ->
+      {
+        QueryCtrlr reopened = reopenedTab[0];
+
+        assertTitleContainsRows(reopened, rowTexts, "reopened tab");
+
+        List<HyperTableRow> savedFromRows = savedFromTab[0].htFields.dataRowStream().toList(),
+                            rows          = reopened       .htFields.dataRowStream().toList();
+
+        for (int rowNdx = 0; rowNdx < rows.size(); rowNdx++)
+        {
+          for (HyperTableCell cell : favorite[0].rows.get(rowNdx).cells)
+            assertFalse((cell instanceof QueryCell) || (cell instanceof Query<?>.ItemOperatorHTC), "Row " + (rowNdx + 1) + " of the favorite holds a cell tied to a query instance.");
+
+          assertNotSame(getQuery(savedFromRows.get(rowNdx)), getQuery(rows.get(rowNdx)), "Row " + (rowNdx + 1) + " of the reopened tab uses the query instance of the tab the favorite was saved from.");
+        }
+      })
+
+      // Run the reopened favorite: each row finds the work whose title contains its own text, and the
+      // charlie work, which contains neither, is not found
+
+      .thenRunAfterDelay(() ->
+      {
+        assertTrue(reopenedTab[0].btnExecuteClick(false), "The reopened favorite did not run.");
+
+        Set<HDT_Record> found = new HashSet<>();
+
+        reopenedTab[0].results().forEach(resultRow -> found.add(resultRow.getRecord()));
+
+        assertEquals(Set.of(alphaWork, bravoWork), found, "The reopened favorite should find exactly the alpha and bravo works.");
+      })
+
+      .thenExpectLackOfPopupAfterDelay()
+
+      .start();
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /**
+   * Asserts that the tab has one "where field" row for each text, set to Title, Contains text and that
+   * text, that no two rows share a query instance, and that the rows are combined with Or.
+   */
+  private static void assertTitleContainsRows(QueryCtrlr ctrlr, List<String> texts, String tabDesc)
+  {
+    List<HyperTableRow> rows = ctrlr.htFields.dataRowStream().toList();
+    Set<Query<?>> queries = Collections.newSetFromMap(new IdentityHashMap<>());
+
+    assertEquals(texts.size(), rows.size(), "Wrong number of rows in the " + tabDesc + '.');
+
+    for (int rowNdx = 0; rowNdx < rows.size(); rowNdx++)
+    {
+      HyperTableRow row = rows.get(rowNdx);
+      String inRow = " in row " + (rowNdx + 1) + " of the " + tabDesc + '.';
+
+      assertEquals(QUERY_WHERE_FIELD  , row.getID(QUERY_COL_NDX)                  , "The query is not \"where field\"" + inRow);
+      assertEquals(tagTitle.num       , row.getID(OPERAND_1_COL_NDX)              , "The field is not Title" + inRow);
+      assertEquals(itemOpContain.favID, row.getID(OPERAND_2_COL_NDX)              , "The operator is not \"Contains text\"" + inRow);
+      assertEquals(texts.get(rowNdx)  , getCellText(row.getCell(OPERAND_3_COL_NDX)), "Wrong search text" + inRow);
+      assertNotNull(getQuery(row), "No query instance" + inRow);
+
+      queries.add(getQuery(row));
+    }
+
+    assertEquals(rows.size(), queries.size(), "Rows of the " + tabDesc + " share a query instance.");
+    assertSame(ctrlr.btnOr, ctrlr.tgLogic.getSelectedToggle(), "The rows of the " + tabDesc + " are not combined with Or.");
   }
 
 //---------------------------------------------------------------------------

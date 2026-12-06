@@ -53,7 +53,7 @@ public class DeletionTestsCtrlr implements TestConsoleTab
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
-  @FXML private Button btnNukeTest, btnFolderBypassTest;
+  @FXML private Button btnNukeTest, btnFolderBypassTest, btnFileDeletionTest;
   @FXML private CheckBox chkFolderBypass, chkWatcherEvents;
 
   private TestConsoleDlgCtrlr console;
@@ -64,7 +64,7 @@ public class DeletionTestsCtrlr implements TestConsoleTab
   {
     this.console = console;
 
-    enableAllIff(db.isOnline(), btnNukeTest, btnFolderBypassTest);
+    enableAllIff(db.isOnline(), btnNukeTest, btnFolderBypassTest, btnFileDeletionTest);
 
     chkFolderBypass.setSelected(db.folderDeletionBypassEnabled);
     chkFolderBypass.selectedProperty().addListener((ob, oldVal, newVal) -> db.folderDeletionBypassEnabled = newVal);

@@ -129,6 +129,16 @@ public class HyperFavorites
   public static class QueryRow
   {
     public final HyperTableCell[] cells = new HyperTableCell[QUERY_FAV_ROW_COLUMN_COUNT];
+
+    /**
+     * Puts a cell holding only the given ID, text and record type in the given column, tied to no query
+     * tab's row and to no query instance. The query type and query get cells that name no record, since
+     * their IDs are not record IDs; an operand's ID and record type can name a record.
+     */
+    public void setCell(int colNdx, int id, String text, RecordType type)
+    {
+      cells[colNdx] = colNdx < FIRST_OPERAND_COL_NDX ? new GenericNonRecordHTC(id, text, type) : new RecordHTC(id, text, type);
+    }
   }
 
 //---------------------------------------------------------------------------
@@ -262,10 +272,7 @@ public class HyperFavorites
             String text    = node.node("queries").node("query" + ndx).node("row" + rowNdx).node("col" + colNdx).get("text", ""),
                    typeStr = node.node("queries").node("query" + ndx).node("row" + rowNdx).node("col" + colNdx).get("type", "all");
 
-            row.cells[colNdx] = colNdx < 2 ?
-              new GenericNonRecordHTC(id, text, "all".equals(typeStr) ? hdtNone : Tag.parseTypeTagStr(typeStr))
-            :
-              new RecordHTC(id, text, "all".equals(typeStr) ? hdtNone : Tag.parseTypeTagStr(typeStr));
+            row.setCell(colNdx, id, text, "all".equals(typeStr) ? hdtNone : Tag.parseTypeTagStr(typeStr));
           }
 
           emptyOperandsNamingMissingRecords(row);

@@ -41,6 +41,7 @@ import org.hypernomicon.bib.zotero.ZoteroWrapper;
 import org.hypernomicon.dialogs.NewArgDlgCtrlr;
 import org.hypernomicon.dialogs.base.ModalDialog;
 import org.hypernomicon.fileManager.FileManagerTestRunner;
+import org.hypernomicon.query.ui.QueryCtrlr;
 import org.hypernomicon.util.file.FilePath;
 import org.hypernomicon.util.file.deletion.FileDeletion;
 import org.hypernomicon.util.file.deletion.FileDeletion.DeletionResult;
@@ -79,7 +80,7 @@ public class TestConsoleDlgCtrlr extends ModalDialog
 
   @FXML private Button btnFromExisting, btnClose, btnCloseDB, btnSaveRefMgrSecrets, btnRemoveRefMgrSecrets, btnUseMendeleyID,
                        btnZoteroItemTemplates, btnZoteroCreatorTypes, btnLinkGenBefore, btnLinkGenAfter, btnTermsTabTests,
-                       btnSetupFMTest, btnRunFMTest;
+                       btnSetupFMTest, btnRunFMTest, btnQueryFavoritesTest;
   @FXML private RadioButton rbZotero, rbMendeley;
   @FXML private Tab tabDeletion, tabWebButtons, tabLinkGen, tabFtsDiagnostics, tabPdfExtraction;
   @FXML private TextField tfParent, tfFolderName, tfRefMgrUserID;
@@ -97,7 +98,7 @@ public class TestConsoleDlgCtrlr extends ModalDialog
     initPrefTextField(app.prefs, tfParent    , PrefKey.TRANSIENT_TEST_PARENT_PATH, "", null);
     initPrefTextField(app.prefs, tfFolderName, PrefKey.TRANSIENT_TEST_FOLDER_NAME, "", null);
 
-    enableAllIff(db.isOnline(), btnFromExisting, btnCloseDB, btnZoteroItemTemplates, btnZoteroCreatorTypes, btnTermsTabTests, tabLinkGen);
+    enableAllIff(db.isOnline(), btnFromExisting, btnCloseDB, btnZoteroItemTemplates, btnZoteroCreatorTypes, btnTermsTabTests, btnSetupFMTest, btnQueryFavoritesTest, tabLinkGen);
 
     toggleToLibraryType = Map.of(rbZotero, ltZotero, rbMendeley, ltMendeley);
 
@@ -630,6 +631,18 @@ public class TestConsoleDlgCtrlr extends ModalDialog
     stage.hide();
 
     Platform.runLater(NewArgDlgCtrlr::runTests);
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  @FXML private void btnQueryFavoritesTestClick()
+  {
+    if (requireTransientDBLoaded() == false) return;
+
+    stage.hide();
+
+    Platform.runLater(QueryCtrlr::runTests);
   }
 
 //---------------------------------------------------------------------------
