@@ -49,10 +49,10 @@ public final class WorkQueries
 
   private WorkQueries() { throw new UnsupportedOperationException("Instantiation is not allowed."); }
 
-  private static final int QUERY_LIKELY_EDITED_VOLS        = 2001,  // "likely edited volumes"
-                           QUERY_ANALYZE_METADATA          = 2003,  // "analyze pdf metadata"
-                           QUERY_WORK_NEEDING_PAGE_NUMBERS = 2004;  // "in a PDF with one or more other works, missing page number(s)"
-  public static final int  QUERY_WHERE_BIB_FIELD           = 2005;  // "where bibliographic field"
+  public static final int QUERY_LIKELY_EDITED_VOLS        = 2001,  // "likely edited volumes"
+                          QUERY_ANALYZE_METADATA          = 2003,  // "analyze pdf metadata"
+                          QUERY_WORK_NEEDING_PAGE_NUMBERS = 2004,  // "in a PDF with one or more other works, missing page number(s)"
+                          QUERY_WHERE_BIB_FIELD           = 2005;  // "where bibliographic field"
 
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------

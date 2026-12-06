@@ -649,9 +649,14 @@ public abstract class HyperTask
    * after the thread is dead.
    * <p>
    * The final state is passed as a parameter to the handler.
+   * <p>
+   * Unlike the methods that configure the progress dialog, this may be called after
+   * the task has started: {@link ProgressDlgCtrlr} adds its close handler to a task
+   * that is already running. A handler added after the task has finished never runs.
    * @param hndlr The handler
+   * @return This HyperTask
    */
-  public void addDoneHandler(Consumer<State> hndlr)
+  public HyperTask addDoneHandler(Consumer<State> hndlr)
   {
     EventHandler<WorkerStateEvent> successHndlr = innerTask.getOnSucceeded(),
                                    failHndlr    = innerTask.getOnFailed(),
@@ -694,6 +699,8 @@ public abstract class HyperTask
 
       hndlr.accept(State.CANCELLED);
     });
+
+    return this;
   }
 
 //---------------------------------------------------------------------------

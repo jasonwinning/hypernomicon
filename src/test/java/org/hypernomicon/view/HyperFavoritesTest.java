@@ -47,8 +47,6 @@ class HyperFavoritesTest
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
-  private static final int QUERY_WHERE_RELATIVE = 5;  // "where set of records related by being": its first operand is a relation
-
   private static TestHyperDB db;
 
   private Menu queryMenu;

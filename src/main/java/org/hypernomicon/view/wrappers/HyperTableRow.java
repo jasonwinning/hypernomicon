@@ -79,7 +79,7 @@ public class HyperTableRow extends AbstractRow<HDT_Record, HyperTableRow>
     this.cells = cells;
     this.table = table;
 
-    if (cells == null) return;  // this occurs in the case of Populator.dummyRow
+    if ((cells == null) || (table == null)) return;  // Populator.dummyRow has neither; a row for running a query outside a query tab has cells but no table
 
     for (int colNdx = 0; colNdx < cells.size(); colNdx++)
     {

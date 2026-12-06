@@ -38,8 +38,6 @@ import java.util.*;
 import java.util.function.Supplier;
 import java.util.stream.IntStream;
 
-import java.util.Map.Entry;
-
 import org.hypernomicon.App;
 import org.hypernomicon.HyperTask;
 import org.hypernomicon.Const.TablePrefKey;
@@ -47,9 +45,9 @@ import org.hypernomicon.model.Exceptions.HyperDataException;
 import org.hypernomicon.model.Exceptions.CancelledTaskException;
 import org.hypernomicon.model.records.*;
 import org.hypernomicon.previewWindow.PreviewWindow;
-import org.hypernomicon.query.Query;
+import org.hypernomicon.query.*;
 import org.hypernomicon.query.Query.ItemOperator;
-import org.hypernomicon.query.QueryType;
+import org.hypernomicon.query.RecordQueryRun.RunRow;
 import org.hypernomicon.query.reports.ReportEngine;
 import org.hypernomicon.query.reports.ReportTable;
 import org.hypernomicon.query.sources.*;
@@ -64,7 +62,6 @@ import org.hypernomicon.view.populators.QueryPopulator.QueryCell;
 import org.hypernomicon.view.wrappers.*;
 import org.hypernomicon.view.wrappers.OneTouchExpandableWrapper.CollapsedState;
 import org.hypernomicon.util.PopupRobot;
-import org.hypernomicon.util.boolEvaluator.BoolEvaluator;
 import org.hypernomicon.util.boolEvaluator.BoolExpression;
 
 import javafx.application.Platform;
@@ -777,51 +774,6 @@ public final class QueryCtrlr extends QuerySubCtrlr
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
-  // sources parameter is assumed empty and needs to be populated by this function so it can be used by the caller
-
-  private static QuerySource getCombinedRecordSource(Map<HyperTableRow, QuerySource> sources)
-  {
-    // Build list of sources and list of unfiltered types
-
-    boolean hasFiltered = false, hasUnfiltered = false;
-    EnumSet<RecordType> unfilteredTypes = EnumSet.noneOf(RecordType.class);
-
-    for (Entry<HyperTableRow, QuerySource> entry : sources.entrySet())
-    {
-      QuerySource source = entry.getValue();
-
-      unfilteredTypes.add(source.recordType());
-
-      switch (source.sourceType())
-      {
-        case QST_filteredRecords :
-
-          hasFiltered   = true; break;
-
-        case QST_recordsByType : case QST_allRecords :
-
-          hasUnfiltered = true; break;
-
-        default : break;
-      }
-    }
-
-    // Generate combined record source
-
-    if (hasUnfiltered)
-      return new CombinedUnfilteredQuerySource(unfilteredTypes);
-
-    if (hasFiltered)
-      return new CombinedFilteredQuerySource(sources.values());
-
-    return new CombinedUnfilteredQuerySource(EnumSet.noneOf(RecordType.class));
-  }
-
-//---------------------------------------------------------------------------
-//---------------------------------------------------------------------------
-
- // If any of the queries are unfiltered, they will all be treated as unfiltered
-
   /**
    * Execute a query.
    * @param setCaption Whether to set the caption of this query sub-tab within the Queries tab
@@ -844,29 +796,27 @@ public final class QueryCtrlr extends QuerySubCtrlr
             customLogic = (tgLogic.getSelectedToggle() == btnCustom),
             orLogic     = (tgLogic.getSelectedToggle() == btnOr    );
 
-    if (customLogic)
-    {
-      if (tfCustomLogic.getText().isBlank())
-        return falseWithErrorPopup("No custom evaluation logic expression has been entered.", tfCustomLogic);
+    if (customLogic && tfCustomLogic.getText().isBlank())
+      return falseWithErrorPopup("No custom evaluation logic expression has been entered.", tfCustomLogic);
 
-      try
-      {
-        BoolExpression.create(tfCustomLogic.getText());
-      }
-      catch (ParseException e)
-      {
-        return falseWithErrorPopup("Error while parsing custom logic expression: " + getThrowableMessage(e), tfCustomLogic);
-      }
+    BoolExpression customExpression;
+
+    try
+    {
+      customExpression = customLogic ? BoolExpression.create(tfCustomLogic.getText()) : null;
+    }
+    catch (ParseException e)
+    {
+      return falseWithErrorPopup("Error while parsing custom logic expression: " + getThrowableMessage(e), tfCustomLogic);
     }
 
     Map<HyperTableRow, Query<?>> queries = new LinkedHashMap<>();
-    Map<HyperTableRow, QuerySource> sources = new LinkedHashMap<>();
+    List<RunRow> runRows = new ArrayList<>();
 
     for (HyperTableRow row : htFields.dataRows())
     {
       if (row.getID(QUERY_COL_NDX) < 0) continue;
 
-      QueryType type = getQueryType(row);
       Query<?> query = getQuery(row);
 
       if (query == null) continue;
@@ -875,11 +825,14 @@ public final class QueryCtrlr extends QuerySubCtrlr
         return false;
 
       queries.put(row, query);
-      sources.put(row, query.getSource(type, row));
+      runRows.add(new RunRow(tvFields.getItems().indexOf(row) + 1, row, getQueryType(row), query,
+                             row.getCell(OPERAND_1_COL_NDX), row.getCell(OPERAND_2_COL_NDX), row.getCell(OPERAND_3_COL_NDX)));
 
       if (query.autoShowDescription())
         showDesc = true;
     }
+
+    RecordQueryRun run = new RecordQueryRun(runRows);
 
     resultsTable.reset(this);
     recordToRow.clear();
@@ -888,7 +841,7 @@ public final class QueryCtrlr extends QuerySubCtrlr
     if (setCaption)
       setCaption();
 
-    QuerySource combinedSource = getCombinedRecordSource(sources);
+    QuerySource combinedSource = run.combinedSource();
 
     searchLinkedRecords = combinedSource.recordType() != hdtNone;
 
@@ -896,79 +849,15 @@ public final class QueryCtrlr extends QuerySubCtrlr
 
     // Evaluate record queries
 
-    HyperTask task = new HyperTask("Query", "Running query...", combinedSource.size())
+    boolean succeeded = new HyperTask("Query", "Running query...", combinedSource.size())
     {
-
-//---------------------------------------------------------------------------
-
       @Override protected void call() throws CancelledTaskException, HyperDataException
       {
         resultsBackingList.clear();
 
-        Map<HyperTableRow, Integer> rowNumbers = new HashMap<>(sources.size());
-        Map<Integer, Boolean> results = new HashMap<>(sources.size());
-
-        for (HyperTableRow row : sources.keySet())
-        {
-          rowNumbers.put(row, tvFields.getItems().indexOf(row) + 1);
-          queries.get(row).init(row.getCell(OPERAND_1_COL_NDX), row.getCell(OPERAND_2_COL_NDX), row.getCell(OPERAND_3_COL_NDX));
-        }
-
-        Iterator<HDT_Record> recordIterator = combinedSource.iterator();
-
-        try
-        {
-          BoolExpression expr = customLogic ? BoolExpression.create(tfCustomLogic.getText()) : null;
-
-          while (recordIterator.hasNext())
-          {
-            incrementAndUpdateProgress(50);
-
-            HDT_Record record = recordIterator.next();
-
-            boolean firstRow = true, add = false;
-
-            for (Entry<HyperTableRow, QuerySource> entry : sources.entrySet())
-            {
-              HyperTableRow row = entry.getKey();
-              QuerySource source = entry.getValue();
-              Query<?> query = queries.get(row);
-
-              @SuppressWarnings("unchecked")
-              boolean result = source.contains(record) && ((Query<HDT_Record>)query).evaluate(record, row, row.getCell(OPERAND_1_COL_NDX),
-                                                                                                           row.getCell(OPERAND_2_COL_NDX),
-                                                                                                           row.getCell(OPERAND_3_COL_NDX));
-              if (customLogic)    results.put(rowNumbers.get(row), result);
-              else if (firstRow)  add = result;
-              else if (orLogic)   add = add || result;
-              else                add = add && result;
-
-              firstRow = false;
-            }
-
-            if (customLogic)
-            {
-              if (BoolEvaluator.evaluate(expr, results))
-                addRecord(record, false);
-            }
-            else if (add)
-              addRecord(record, false);
-          }
-        }
-        catch (ParseException e)
-        {
-          throw new HyperDataException("Error while evaluating custom logic expression: " + getThrowableMessage(e), e);
-        }
+        run.evaluate(customExpression, orLogic, () -> incrementAndUpdateProgress(50), record -> addRecord(record, false));
       }
-
-//---------------------------------------------------------------------------
-
-    };
-
-    task.setShowDialogImmediately(true);
-    task.addDoneHandler(state -> queries.values().forEach(query -> query.cleanup(state)));
-
-    boolean succeeded = task.runWithProgressDialog() == State.SUCCEEDED;
+    }.setShowDialogImmediately(true).addDoneHandler(run::cleanup).runWithProgressDialog() == State.SUCCEEDED;
 
     if (succeeded == false)
       resultsBackingList.clear();

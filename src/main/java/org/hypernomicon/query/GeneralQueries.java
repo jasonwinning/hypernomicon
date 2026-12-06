@@ -56,22 +56,22 @@ public final class GeneralQueries
 
   // Numeric IDs associated with queries should never be changed. Changing them could break user query favorite settings.
 
-  public static final int  QUERY_WITH_NAME_CONTAINING      =  1,  // "with name containing"
-                           QUERY_ANY_FIELD_CONTAINS        =  2,  // "where any field contains"
-                           QUERY_LIST_ALL                  =  3,  // "list all records"
-                           QUERY_WHERE_FIELD               =  4;  // "where field"
-  private static final int QUERY_WHERE_RELATIVE            =  5,  // "where set of records related by being"
-                           QUERY_WHERE_KEY_WORKS           =  6,  // "where key works"
-                           QUERY_RECORD_TYPE               =  7,  // "record type equals"
-                           QUERY_RECORD_EQUALS             =  8,  // "show specified record"
-                           QUERY_ASSOCIATED_WITH_PHRASE    =  9;  // "show the record this phrase would link to"
-  public static final int  QUERY_LINKING_TO_RECORD         = 10,  // "with description linking to record"
-                           QUERY_MATCHING_RECORD           = 11,  // "with any text that would link to this record"
-                           QUERY_MATCHING_STRING           = 12;  // "with any text that would link to a record having this search key"
-  private static final int QUERY_MENTIONED_BY              = 13,  // "that are mentioned by record"
-                           QUERY_WHERE_DISPLAYED_RECORDS   = 14,  // "where displayed records"
-                           QUERY_WITH_ORPHANED_IMG_REFS    = 15;  // "with img tag pointing to non-existing Misc. File record"
-  public static final int  QUERY_MATCHING_WORK_OR_SUBWORKS = 16;  // "with any text that would link to this work or its child works"
+  public static final int QUERY_WITH_NAME_CONTAINING      =  1,  // "with name containing"
+                          QUERY_ANY_FIELD_CONTAINS        =  2,  // "where any field contains"
+                          QUERY_LIST_ALL                  =  3,  // "list all records"
+                          QUERY_WHERE_FIELD               =  4,  // "where field"
+                          QUERY_WHERE_RELATIVE            =  5,  // "where set of records related by being"
+                          QUERY_WHERE_KEY_WORKS           =  6,  // "where key works"
+                          QUERY_RECORD_TYPE               =  7,  // "record type equals"
+                          QUERY_RECORD_EQUALS             =  8,  // "show specified record"
+                          QUERY_ASSOCIATED_WITH_PHRASE    =  9,  // "show the record this phrase would link to"
+                          QUERY_LINKING_TO_RECORD         = 10,  // "with description linking to record"
+                          QUERY_MATCHING_RECORD           = 11,  // "with any text that would link to this record"
+                          QUERY_MATCHING_STRING           = 12,  // "with any text that would link to a record having this search key"
+                          QUERY_MENTIONED_BY              = 13,  // "that are mentioned by record"
+                          QUERY_WHERE_DISPLAYED_RECORDS   = 14,  // "where displayed records"
+                          QUERY_WITH_ORPHANED_IMG_REFS    = 15,  // "with img tag pointing to non-existing Misc. File record"
+                          QUERY_MATCHING_WORK_OR_SUBWORKS = 16;  // "with any text that would link to this work or its child works"
 
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------

@@ -347,16 +347,15 @@ class MentionsIndex
         if (strNotNullOrBlank(logFileName))
           writeLogFile(logFileName);
       }
-    };
+    }
 
-    task.setShowDialogImmediately(true);
-
-    task.addDoneHandler(state ->
+    .addDoneHandler(state ->
     {
       ui.updateMentionsProgress("", -1);
 
       ndxCompleteHandlers.forEach(Runnable::run);
-    });
+
+    }).setShowDialogImmediately(true);
 
     task.progressProperty().addListener((ob, oldValue, newValue) -> Platform.runLater(() ->
     {

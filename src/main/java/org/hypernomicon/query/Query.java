@@ -64,13 +64,13 @@ public abstract class Query<HDT_T extends HDT_Record>
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
-  public final QuerySource getSource(QueryType queryType, HyperTableRow row)
+  public final QuerySource getSource(QueryType queryType, HyperTableCell op1, HyperTableCell op2, HyperTableCell op3)
   {
     RecordType recordType = queryType.getRecordType();
 
     QuerySource origSource = recordType == hdtNone ? new AllQuerySource() : new DatasetQuerySource(recordType);
 
-    return getSource(origSource, row.getCell(QueryCtrlr.OPERAND_1_COL_NDX), row.getCell(QueryCtrlr.OPERAND_2_COL_NDX), row.getCell(QueryCtrlr.OPERAND_3_COL_NDX));
+    return getSource(origSource, op1, op2, op3);
   }
 
 //---------------------------------------------------------------------------
