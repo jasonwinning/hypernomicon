@@ -595,6 +595,106 @@ class HyperPathRegistryTest
 
 //---------------------------------------------------------------------------
 //endregion
+//region Restoring a record's state updates registry
+//---------------------------------------------------------------------------
+
+  /**
+   * Restores a misc. file record saved in one folder after it was assigned to another, the way
+   * reverting a record to its saved version does. The restore sets the folder through the relation
+   * and the name separately, so the path the record was moved to must not stay registered.
+   */
+  private static void assertRestoredFileRecordRegisteredOnlyAtSavedPath(String changedName) throws Exception
+  {
+    HDT_Folder root    = db.getRootFolder(),
+               folderA = db.createNewBlankRecord(hdtFolder),
+               folderB = db.createNewBlankRecord(hdtFolder);
+
+    folderA.getPath().assign(root, FilePath.of("folderA"));
+    folderB.getPath().assign(root, FilePath.of("folderB"));
+
+    HDT_MiscFile miscFile = db.createNewBlankRecord(hdtMiscFile);
+
+    miscFile.getPath().assign(folderA, FilePath.of("saved.txt"));
+    FilePath savedPath = miscFile.filePath();
+    RecordState savedState = miscFile.getRecordStateBackup();
+
+    miscFile.getPath().assign(folderB, FilePath.of(changedName));
+    FilePath changedPath = miscFile.filePath();
+
+    miscFile.restoreTo(savedState, false);
+
+    assertEquals(savedPath, miscFile.filePath(), "The record should point at its saved path again");
+    assertTrue(registry().getHyperPaths(savedPath).contains(miscFile.getPath()),
+      "Saved path should contain the HyperPath");
+    assertFalse(registry().getHyperPaths(changedPath).contains(miscFile.getPath()),
+      "The path the record was moved to should no longer contain the HyperPath");
+  }
+
+//---------------------------------------------------------------------------
+
+  @Test
+  void restoreFileRecord_folderChanged_changedPathUnregistered() throws Exception
+  {
+    assertRestoredFileRecordRegisteredOnlyAtSavedPath("saved.txt");
+  }
+
+//---------------------------------------------------------------------------
+
+  @Test
+  void restoreFileRecord_folderAndNameChanged_changedPathUnregistered() throws Exception
+  {
+    assertRestoredFileRecordRegisteredOnlyAtSavedPath("changed.txt");
+  }
+
+//---------------------------------------------------------------------------
+
+  /**
+   * Restores a folder record saved under one parent and name after it was moved and renamed. The
+   * paths of everything under it change with it, so their associations must follow, through both
+   * the folder change and the name change of the restore.
+   */
+  @Test
+  void restoreFolderRecord_descendantHyperPathsReKeyed() throws Exception
+  {
+    HDT_Folder root   = db.getRootFolder(),
+               parent = db.createNewBlankRecord(hdtFolder),
+               child  = db.createNewBlankRecord(hdtFolder),
+               dest   = db.createNewBlankRecord(hdtFolder);
+
+    parent.getPath().assign(root  , FilePath.of("parent"));
+    child .getPath().assign(parent, FilePath.of("child" ));
+    dest  .getPath().assign(root  , FilePath.of("dest"  ));
+
+    HDT_MiscFile miscFile = db.createNewBlankRecord(hdtMiscFile);
+    miscFile.getPath().assign(child, FilePath.of("inner.txt"));
+
+    FilePath savedParentPath = parent  .filePath(),
+             savedChildPath  = child   .filePath(),
+             savedFilePath   = miscFile.filePath();
+
+    RecordState savedState = parent.getRecordStateBackup();
+
+    parent.getPath().assign(dest, FilePath.of("renamed"));
+
+    FilePath changedParentPath = parent  .filePath(),
+             changedChildPath  = child   .filePath(),
+             changedFilePath   = miscFile.filePath();
+
+    parent.restoreTo(savedState, false);
+
+    assertEquals(savedFilePath, miscFile.filePath(), "The file under the folder should resolve to its saved path again");
+
+    assertTrue(registry().getHyperPaths(savedParentPath).contains(parent  .getPath()), "Saved folder path should contain the folder's HyperPath");
+    assertTrue(registry().getHyperPaths(savedChildPath ).contains(child   .getPath()), "Saved subfolder path should contain the subfolder's HyperPath");
+    assertTrue(registry().getHyperPaths(savedFilePath  ).contains(miscFile.getPath()), "Saved file path should contain the file's HyperPath");
+
+    assertTrue(registry().getHyperPaths(changedParentPath).isEmpty(), "Changed folder path should have no associations");
+    assertTrue(registry().getHyperPaths(changedChildPath ).isEmpty(), "Changed subfolder path should have no associations");
+    assertTrue(registry().getHyperPaths(changedFilePath  ).isEmpty(), "Changed file path should have no associations");
+  }
+
+//---------------------------------------------------------------------------
+//endregion
 //region closeAndOpen clears and re-registers
 //---------------------------------------------------------------------------
 

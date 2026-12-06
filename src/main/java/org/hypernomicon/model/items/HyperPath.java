@@ -562,17 +562,7 @@ public class HyperPath
     assignInternal(parentFolder, nameOnly);
     if (record != null) record.modifyNow();
 
-    // When a folder record's path changes, re-key descendant HyperPath associations
-    // in the registry. assignInternal handles THIS record's own association;
-    // onSubtreeMoved handles all descendants whose paths changed as a consequence.
-
-    if ((registryAccessor != null) && (record instanceof HDT_Folder) &&
-        (FilePath.isEmpty(oldFilePath) == false))
-    {
-      FilePath newFilePath = filePath();
-      if ((FilePath.isEmpty(newFilePath) == false) && (oldFilePath.equals(newFilePath) == false))
-        registryAccessor.onSubtreeMoved(oldFilePath);
-    }
+    rekeyDescendantsIfMoved(oldFilePath);
 
     notifyIfNoLongerInUse(oldFilePath);
   }
@@ -624,27 +614,7 @@ public class HyperPath
     if (FilePath.isEmpty(fileName))
       return;
 
-    if (registryAccessor != null)
-    {
-      // Register new path
-
-      FilePath newPath = filePath();
-      if (FilePath.isEmpty(newPath) == false)
-        registryAccessor.addHyperPath(newPath, this);
-
-      // Remove duplicates; for this to work, folder records have to be brought online first
-
-      HDT_Folder parent = parentFolder();
-
-      registryAccessor.getHyperPaths(newPath).forEach(path ->
-      {
-        if ((path == this) || path.isEmpty()) return;
-
-        HDT_Folder otherParent = path.parentFolder();
-        if ((otherParent != null) && (parent == otherParent))
-          registryAccessor.removeHyperPath(newPath, path);
-      });
-    }
+    registerCurrentPath();
   }
 
 //---------------------------------------------------------------------------
@@ -652,16 +622,73 @@ public class HyperPath
 
   /**
    * Remove this HyperPath's association with the path it currently resolves to. The path comes
-   * from the folder pointer and the filename as they stand, so call this before changing either.
-   * Does nothing during load, when the registry is not yet set.
+   * from the folder pointer and the filename as they stand, so call this before changing either
+   * (as {@link HDI_OnlinePath} does around a folder change made through the relation). Does
+   * nothing during load, when the registry is not yet set.
+   *
+   * @return the path the association was removed from, or {@code null} if there was none to remove
    */
-  private void unregisterCurrentPath()
+  FilePath unregisterCurrentPath()
   {
-    if ((registryAccessor == null) || FilePath.isEmpty(fileName)) return;
+    if ((registryAccessor == null) || FilePath.isEmpty(fileName)) return null;
 
     FilePath oldPath = filePath();
-    if (FilePath.isEmpty(oldPath) == false)
-      registryAccessor.removeHyperPath(oldPath, this);
+    if (FilePath.isEmpty(oldPath)) return null;
+
+    registryAccessor.removeHyperPath(oldPath, this);
+    return oldPath;
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /**
+   * Associate this HyperPath with the path it currently resolves to, and remove from that path any
+   * other HyperPath in the same parent folder (a duplicate; for this to work, folder records have
+   * to be brought online first). Call this after changing the folder pointer or the filename. Does
+   * nothing during load, when the registry is not yet set.
+   */
+  void registerCurrentPath()
+  {
+    if (registryAccessor == null) return;
+
+    FilePath newPath = filePath();
+    if (FilePath.isEmpty(newPath)) return;
+
+    registryAccessor.addHyperPath(newPath, this);
+
+    HDT_Folder parent = parentFolder();
+
+    registryAccessor.getHyperPaths(newPath).forEach(other ->
+    {
+      if ((other == this) || other.isEmpty()) return;
+
+      HDT_Folder otherParent = other.parentFolder();
+      if ((otherParent != null) && (parent == otherParent))
+        registryAccessor.removeHyperPath(newPath, other);
+    });
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /**
+   * After a folder record's path has changed, re-key the registry associations of everything
+   * under it, whose paths changed along with it ({@link FilePathRegistry#onSubtreeMoved}). The
+   * folder record's own association is handled by {@link #unregisterCurrentPath} and
+   * {@link #registerCurrentPath}. Does nothing for other records, when the path is unchanged, or
+   * during load.
+   *
+   * @param oldFilePath the folder's path before the change
+   */
+  void rekeyDescendantsIfMoved(FilePath oldFilePath)
+  {
+    if ((registryAccessor == null) || ((record instanceof HDT_Folder) == false) || FilePath.isEmpty(oldFilePath))
+      return;
+
+    FilePath newFilePath = filePath();
+    if ((FilePath.isEmpty(newFilePath) == false) && (oldFilePath.equals(newFilePath) == false))
+      registryAccessor.onSubtreeMoved(oldFilePath);
   }
 
 //---------------------------------------------------------------------------
@@ -881,23 +908,7 @@ public class HyperPath
     if (reconcileFilenameToDisk())
       return;  // the correction already registered and deduplicated the path via assignNameInternal
 
-    FilePath fullPath = filePath();
-    if (FilePath.isEmpty(fullPath)) return;
-
-    registryAccessor.addHyperPath(fullPath, this);
-
-    // Remove duplicates: other HyperPaths in the same parent folder with the same full path
-
-    HDT_Folder parent = parentFolder();
-
-    registryAccessor.getHyperPaths(fullPath).forEach(other ->
-    {
-      if ((other == this) || other.isEmpty()) return;
-
-      HDT_Folder otherParent = other.parentFolder();
-      if ((otherParent != null) && (parent == otherParent))
-        registryAccessor.removeHyperPath(fullPath, other);
-    });
+    registerCurrentPath();
   }
 
 //---------------------------------------------------------------------------

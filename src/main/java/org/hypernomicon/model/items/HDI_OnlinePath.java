@@ -67,28 +67,51 @@ public class HDI_OnlinePath extends HDI_OnlineBase<HDI_OfflinePath>
 
   @Override public void setFromOfflineValue(HDI_OfflinePath val, Tag tag) throws RelationCycleException
   {
+    initPath();
+
     if (HyperPath.FOLDER_TAGS.contains(tag) == false)
     {
-      initPath();
-
       if (hyperPath == null) return;
       if (hyperPath.isEmpty() && val.fileName.isEmpty()) return;
 
+      // assignNameInternal unregisters the old path itself; unregistering it here first gives the old
+      // path, which a folder record needs in order to re-key everything under it
+
+      FilePath oldFilePath = hyperPath.unregisterCurrentPath();
+
       hyperPath.assignNameInternal(FilePath.of(val.fileName));
+      hyperPath.rekeyDescendantsIfMoved(oldFilePath);
 
       return;
     }
 
-    HyperObjList<HDT_Record, HDT_Record> objList = db.getObjectList(relType, recordWithPath, false);
-    objList.clear();
+    // This relation is the path's folder pointer, and changing it here does not update the registry. So
+    // unregister the path while the relation still gives the old folder, and register it under the new
+    // folder afterward
 
-    if (val.folderID > 0)
+    FilePath oldFilePath = hyperPath == null ? null : hyperPath.unregisterCurrentPath();
+
+    try
     {
-      HDT_Folder folder = db.folders.getByID(val.folderID);
-      if (folder != null)
+      HyperObjList<HDT_Record, HDT_Record> objList = db.getObjectList(relType, recordWithPath, false);
+      objList.clear();
+
+      if (val.folderID > 0)
       {
-        objList.add(folder);
-        objList.throwLastException();
+        HDT_Folder folder = db.folders.getByID(val.folderID);
+        if (folder != null)
+        {
+          objList.add(folder);
+          objList.throwLastException();
+        }
+      }
+    }
+    finally
+    {
+      if (hyperPath != null)
+      {
+        hyperPath.registerCurrentPath();
+        hyperPath.rekeyDescendantsIfMoved(oldFilePath);
       }
     }
   }

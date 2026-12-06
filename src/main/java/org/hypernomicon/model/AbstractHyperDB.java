@@ -1959,7 +1959,7 @@ public abstract class AbstractHyperDB
   {
     try
     {
-      for (Entry<RecordType, HyperDataset<? extends HDT_Record>> entry : datasets.entrySet()) // Folders must be brought online first. See HyperPath.assignNameInternal
+      for (Entry<RecordType, HyperDataset<? extends HDT_Record>> entry : datasets.entrySet()) // Folders must be brought online first. See HyperPath.registerCurrentPath
       {
         HyperDataset<? extends HDT_Record> dataset = entry.getValue();
 

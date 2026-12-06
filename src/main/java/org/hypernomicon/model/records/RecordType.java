@@ -38,7 +38,7 @@ public enum RecordType
 
   hdtNone           (HDT_Record         .class),
 
-  hdtFolder         (HDT_Folder         .class),  // Folders must be brought online first. See HyperPath.assignNameInternal
+  hdtFolder         (HDT_Folder         .class),  // Folders must be brought online first. See HyperPath.registerCurrentPath
   hdtPerson         (HDT_Person         .class),
   hdtPersonStatus   (HDT_PersonStatus   .class),
   hdtPersonGroup    (HDT_PersonGroup    .class),
