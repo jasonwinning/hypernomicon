@@ -31,6 +31,7 @@ import org.hypernomicon.model.records.HDT_Work;
 import org.hypernomicon.model.records.SimpleRecordTypes.HDT_WorkType;
 
 import static org.hypernomicon.model.HyperDB.db;
+import static org.hypernomicon.model.authors.Author.AuthorType.*;
 import static org.hypernomicon.util.StringUtil.*;
 import static org.hypernomicon.util.Util.*;
 
@@ -151,12 +152,17 @@ public class WorkBibData extends BibData
   {
     return switch (bibFieldEnum)
     {
-      case bfDOI   -> work.getDOI();
-      case bfURL   -> work.getURL();
-      case bfTitle -> work.name();
-      case bfMisc  -> work.getMiscBib();
+      case bfDOI         -> work.getDOI();
+      case bfURL         -> work.getURL();
+      case bfTitle       -> work.name();
+      case bfMisc        -> work.getMiscBib();
+      case bfDate        -> getDateRawStr();
+      case bfAuthors     -> getAuthors().getStr(author);
+      case bfEditors     -> getAuthors().getStr(editor);
+      case bfTranslators -> getAuthors().getStr(translator);
+      case bfISBNs       -> String.join("; ", work.getISBNs());  // As a reference manager entry gives a field with several values
 
-      default      -> nullSwitch(getBibEntry(), "", bibEntry -> bibEntry.getStr(bibFieldEnum));
+      default            -> nullSwitch(getBibEntry(), "", bibEntry -> bibEntry.getStr(bibFieldEnum));
     };
   }
 
