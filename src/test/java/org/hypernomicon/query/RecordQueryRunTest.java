@@ -80,16 +80,16 @@ class RecordQueryRunTest
              alphaBravo = newWork("Alpha bravo", lima, mike),
              charlie    = newWork("Charlie");
 
-    addRow("Works with name containing \"alpha\"", QUERY_WITH_NAME_CONTAINING, textRow(qtWorks, QUERY_WITH_NAME_CONTAINING, "alpha"), alphaKilo, alphaBravo);
-    addRow("Works with name containing \"bravo\"", QUERY_WITH_NAME_CONTAINING, textRow(qtWorks, QUERY_WITH_NAME_CONTAINING, "bravo"), bravoKilo, alphaBravo);
+    addRow("Works with name containing \"alpha\"" , QUERY_WITH_NAME_CONTAINING, textRow(qtWorks  , QUERY_WITH_NAME_CONTAINING, "alpha"), alphaKilo, alphaBravo);
+    addRow("Works with name containing \"bravo\"" , QUERY_WITH_NAME_CONTAINING, textRow(qtWorks  , QUERY_WITH_NAME_CONTAINING, "bravo"), bravoKilo, alphaBravo);
     addRow("People with name containing \"alpha\"", QUERY_WITH_NAME_CONTAINING, textRow(qtPersons, QUERY_WITH_NAME_CONTAINING, "alpha"), lima);
 
-    addRow("Works where Title contains \"kilo\""         , QUERY_WHERE_FIELD, whereFieldRow(qtWorks, tagTitle , itemOpContain   , textCell("kilo"   )), alphaKilo, bravoKilo);
-    addRow("Works where Title contains \"bravo\""        , QUERY_WHERE_FIELD, whereFieldRow(qtWorks, tagTitle , itemOpContain   , textCell("bravo"  )), bravoKilo, alphaBravo);
-    addRow("Works where Title doesn't contain \"kilo\""  , QUERY_WHERE_FIELD, whereFieldRow(qtWorks, tagTitle , itemOpNotContain, textCell("kilo"   )), alphaBravo, charlie);
-    addRow("Works where Title is exactly \"charlie\""    , QUERY_WHERE_FIELD, whereFieldRow(qtWorks, tagTitle , itemOpEqualTo   , textCell("charlie")), charlie);
-    addRow("Works where Author is or includes Lima"      , QUERY_WHERE_FIELD, whereFieldRow(qtWorks, tagAuthor, itemOpEqualTo   , recordCell(lima)   ), alphaKilo, alphaBravo);
-    addRow("Works where Author is not empty"             , QUERY_WHERE_FIELD, whereFieldRow(qtWorks, tagAuthor, itemOpNotEmpty  , blankCell()        ), alphaKilo, bravoKilo, alphaBravo);
+    addRow("Works where Title contains \"kilo\""       , QUERY_WHERE_FIELD, whereFieldRow(qtWorks, tagTitle , itemOpContain   , textCell("kilo"   )), alphaKilo , bravoKilo);
+    addRow("Works where Title contains \"bravo\""      , QUERY_WHERE_FIELD, whereFieldRow(qtWorks, tagTitle , itemOpContain   , textCell("bravo"  )), bravoKilo , alphaBravo);
+    addRow("Works where Title doesn't contain \"kilo\"", QUERY_WHERE_FIELD, whereFieldRow(qtWorks, tagTitle , itemOpNotContain, textCell("kilo"   )), alphaBravo, charlie);
+    addRow("Works where Title is exactly \"charlie\""  , QUERY_WHERE_FIELD, whereFieldRow(qtWorks, tagTitle , itemOpEqualTo   , textCell("charlie")), charlie);
+    addRow("Works where Author is or includes Lima"    , QUERY_WHERE_FIELD, whereFieldRow(qtWorks, tagAuthor, itemOpEqualTo   , recordCell(lima)   ), alphaKilo , alphaBravo);
+    addRow("Works where Author is not empty"           , QUERY_WHERE_FIELD, whereFieldRow(qtWorks, tagAuthor, itemOpNotEmpty  , blankCell()        ), alphaKilo , bravoKilo, alphaBravo);
 
     addRow("Works with text linking to search key \"kilo\""   , QUERY_MATCHING_STRING, textRow(qtWorks, QUERY_MATCHING_STRING, "kilo"   ), alphaKilo, bravoKilo);
     addRow("Works with text linking to search key \"charlie\"", QUERY_MATCHING_STRING, textRow(qtWorks, QUERY_MATCHING_STRING, "charlie"), charlie);
@@ -97,7 +97,12 @@ class RecordQueryRunTest
     addRow("Show specified record Lima", QUERY_RECORD_EQUALS, recordRow(qtAllRecords, QUERY_RECORD_EQUALS, lima), lima);
     addRow("Show specified record Mike", QUERY_RECORD_EQUALS, recordRow(qtAllRecords, QUERY_RECORD_EQUALS, mike), mike);
 
-    addRow("List all people", QUERY_LIST_ALL, row(qtPersons, QUERY_LIST_ALL, blankCell(), blankCell(), blankCell()), db.records(hdtPerson).toArray(HDT_Record[]::new));
+    addRow("List all people", QUERY_LIST_ALL, row(qtPersons, QUERY_LIST_ALL), db.records(hdtPerson).toArray(HDT_Record[]::new));
+
+    // A row for works should also search the names of the authors with HDT_Person records
+
+    addRow("Works where any field contains \"lima\"", QUERY_ANY_FIELD_CONTAINS, textRow(qtWorks, QUERY_ANY_FIELD_CONTAINS, "lima"), alphaKilo, alphaBravo);
+    addRow("Works where any field contains \"mike\"", QUERY_ANY_FIELD_CONTAINS, textRow(qtWorks, QUERY_ANY_FIELD_CONTAINS, "mike"), bravoKilo, alphaBravo);
   }
 
 //---------------------------------------------------------------------------

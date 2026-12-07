@@ -38,6 +38,7 @@ import org.hypernomicon.bib.data.PDFBibData;
 import org.hypernomicon.model.records.*;
 import org.hypernomicon.model.records.SimpleRecordTypes.WorkTypeEnum;
 import org.hypernomicon.query.Query.WorkQuery;
+import org.hypernomicon.query.sources.QuerySource;
 
 //---------------------------------------------------------------------------
 
@@ -113,7 +114,7 @@ public final class WorkQueries
       private List<List<String>> csvFile;
       private final FilePath csvFilePath = testDir().resolve("work-metadata").resolve("data.csv");
 
-      @Override public void init(HyperTableCell op1, HyperTableCell op2, HyperTableCell op3)
+      @Override public void init(QuerySource rowSource, HyperTableCell op1, HyperTableCell op2, HyperTableCell op3)
       {
         FileDeletion.ofFile(csvFilePath).nonInteractiveLogErrors().execute();
 

@@ -17,7 +17,6 @@
 
 package org.hypernomicon.query;
 
-import static org.hypernomicon.App.*;
 import static org.hypernomicon.model.HyperDB.db;
 import static org.hypernomicon.model.records.RecordType.*;
 import static org.hypernomicon.query.QueryType.*;
@@ -37,6 +36,7 @@ import org.hypernomicon.model.searchKeys.*;
 import org.hypernomicon.model.unities.*;
 import org.hypernomicon.query.Query.FilteredRecordQuery;
 import org.hypernomicon.query.Query.RecordQuery;
+import org.hypernomicon.query.sources.QuerySource;
 import org.hypernomicon.view.cellValues.HyperTableCell;
 import org.hypernomicon.view.mainText.MainTextUtil;
 import org.hypernomicon.view.populators.*;
@@ -90,7 +90,7 @@ public final class GeneralQueries
         return false;
       }
 
-      @Override public void init(HyperTableCell op1, HyperTableCell op2, HyperTableCell op3)
+      @Override public void init(QuerySource rowSource, HyperTableCell op1, HyperTableCell op2, HyperTableCell op3)
       {
         queryText = convertToEnglishChars(getCellText(op1)).toLowerCase(Locale.ROOT);
       }
@@ -119,6 +119,7 @@ public final class GeneralQueries
     queryFactories.add(() -> new RecordQuery(QUERY_ANY_FIELD_CONTAINS, "where any field contains")
     {
       private String queryText;
+      private boolean includeObjectNames;
 
       @Override public boolean initRow(HyperTableRow row, VariablePopulator vp1, VariablePopulator vp2, VariablePopulator vp3)
       {
@@ -128,9 +129,14 @@ public final class GeneralQueries
         return false;
       }
 
-      @Override public void init(HyperTableCell op1, HyperTableCell op2, HyperTableCell op3)
+      @Override public void init(QuerySource rowSource, HyperTableCell op1, HyperTableCell op2, HyperTableCell op3)
       {
         queryText = convertToEnglishChars(getCellText(op1)).toLowerCase(Locale.ROOT);
+
+        // A row for a single record type also searches the names of the records each record points to,
+        // such as a work's authors; an "any records" row searches only each record's own text
+
+        includeObjectNames = rowSource.recordType() != hdtNone;
       }
 
       @Override public boolean evaluate(HDT_Record record, HyperTableRow row, HyperTableCell op1, HyperTableCell op2, HyperTableCell op3)
@@ -139,7 +145,7 @@ public final class GeneralQueries
           return false;
 
         List<String> list = new ArrayList<>();
-        record.getAllStrings(list, ui.queryHyperTab().curQueryCtrlr().getIncludeObjectNames(), true, true);
+        record.getAllStrings(list, includeObjectNames, true, true);
 
         return list.stream().anyMatch(str -> str.toLowerCase(Locale.ROOT).contains(queryText));
       }
@@ -338,14 +344,16 @@ public final class GeneralQueries
         HDT_Record specifiedRecord = getRecord(op2);
         if (HDT_Record.isEmpty(specifiedRecord, false)) return;
 
-        records.addAll(db.getMentionerSet(specifiedRecord, false, choseNotToWait));
+        Set<HDT_Record> mentioners = db.getMentionerSet(specifiedRecord, false, choseNotToWait);
+
+        if (choseNotToWait.isTrue())
+          throw new HDB_InternalError(61187); // Mentions index rebuild should never be running here
+
+        records.addAll(mentioners);
         records.remove(specifiedRecord);
 
         if (specifiedRecord.getType() == hdtWork)
           ((HDT_Work) specifiedRecord).workFiles.forEach(records::remove);
-
-        if (choseNotToWait.isTrue())
-          throw new HDB_InternalError(61187); // Mentions index rebuild should never be running here
       }
 
       @Override public boolean needsMentionsIndex() { return true; }
@@ -391,6 +399,7 @@ public final class GeneralQueries
       {
         HDT_Work specifiedRecord = getRecord(op1);
 
+        choseNotToWait.setFalse();  // Cleared first, since the walk below stops when it is true
         addMentionersOfWorkAndSubworks(records, specifiedRecord);
 
         if (choseNotToWait.isTrue())
@@ -399,11 +408,16 @@ public final class GeneralQueries
 
     //---------------------------------------------------------------------------
 
+      /** Stops at the first work whose mentioners could not be had without waiting, leaving runFilter to report it */
       private void addMentionersOfWorkAndSubworks(LinkedHashSet<HDT_Record> records, HDT_Work curWork)
       {
-        if (HDT_Record.isEmpty(curWork, false)) return;
+        if (HDT_Record.isEmpty(curWork, false) || choseNotToWait.isTrue()) return;
 
-        records.addAll(db.getMentionerSet(curWork, false, choseNotToWait));
+        Set<HDT_Record> mentioners = db.getMentionerSet(curWork, false, choseNotToWait);
+
+        if (choseNotToWait.isTrue()) return;
+
+        records.addAll(mentioners);
 
         records.remove(curWork);
         curWork.workFiles.forEach(records::remove);
@@ -435,7 +449,7 @@ public final class GeneralQueries
         return true;
       }
 
-      @Override public void init(HyperTableCell op1, HyperTableCell op2, HyperTableCell op3) throws HyperDataException
+      @Override public void init(QuerySource rowSource, HyperTableCell op1, HyperTableCell op2, HyperTableCell op3) throws HyperDataException
       {
         keywordLookup = SearchKeys.buildAdHocLookup(getCellText(op1));
       }

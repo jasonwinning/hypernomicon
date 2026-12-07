@@ -103,8 +103,12 @@ public final class RecordQueryRun
    */
   public void evaluate(BoolExpression customLogic, boolean orLogic, RecordVisitHandler visitHandler, Consumer<HDT_Record> recordSelected) throws CancelledTaskException, HyperDataException
   {
-    for (RunRow row : rows)
-      row.query.init(row.op1, row.op2, row.op3);
+    for (int rowNdx = 0; rowNdx < rows.size(); rowNdx++)
+    {
+      RunRow row = rows.get(rowNdx);
+
+      row.query.init(sources.get(rowNdx), row.op1, row.op2, row.op3);
+    }
 
     Map<Integer, Boolean> results = new HashMap<>(rows.size());
 

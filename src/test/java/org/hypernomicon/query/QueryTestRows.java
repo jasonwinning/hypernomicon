@@ -120,14 +120,17 @@ final class QueryTestRows
     return rowNumber -> new RunRow(rowNumber, rowOutsideTable(queryType), queryType, QueryRegistry.newInstance(queryID), op1, op2, op3);
   }
 
-//---------------------------------------------------------------------------
-//---------------------------------------------------------------------------
+  // Rows of a query given fewer than three operands: the operands left out are blank
+
+  static IntFunction<RunRow> row(QueryType queryType, int queryID)                                         { return row(queryType, queryID, blankCell(), blankCell(), blankCell()); }
+  static IntFunction<RunRow> row(QueryType queryType, int queryID, HyperTableCell op1)                     { return row(queryType, queryID, op1        , blankCell(), blankCell()); }
+  static IntFunction<RunRow> row(QueryType queryType, int queryID, HyperTableCell op1, HyperTableCell op2) { return row(queryType, queryID, op1        , op2        , blankCell()); }
 
   /** A row of a query whose first operand is text, such as "with name containing" */
-  static IntFunction<RunRow> textRow(QueryType queryType, int queryID, String text) { return row(queryType, queryID, textCell(text), blankCell(), blankCell()); }
+  static IntFunction<RunRow> textRow(QueryType queryType, int queryID, String text) { return row(queryType, queryID, textCell(text)); }
 
   /** A row of a query whose first operand is a record type and whose second is a record of that type, such as "show specified record" */
-  static IntFunction<RunRow> recordRow(QueryType queryType, int queryID, HDT_Record record) { return row(queryType, queryID, typeCell(record.getType()), recordCell(record), blankCell()); }
+  static IntFunction<RunRow> recordRow(QueryType queryType, int queryID, HDT_Record record) { return row(queryType, queryID, typeCell(record.getType()), recordCell(record)); }
 
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------

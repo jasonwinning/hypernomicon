@@ -34,6 +34,7 @@ import org.hypernomicon.bib.data.BibField.BibFieldEnum;
 import org.hypernomicon.model.records.HDT_Work;
 import org.hypernomicon.model.records.RecordType;
 import org.hypernomicon.query.Query.WorkQuery;
+import org.hypernomicon.query.sources.QuerySource;
 import org.hypernomicon.view.cellValues.HyperTableCell;
 import org.hypernomicon.view.cellValues.GenericNonRecordHTC;
 import org.hypernomicon.view.populators.VariablePopulator;
@@ -95,7 +96,7 @@ public class QueryWhereBibField extends WorkQuery
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
-  @Override public void init(HyperTableCell op1, HyperTableCell op2, HyperTableCell op3)
+  @Override public void init(QuerySource rowSource, HyperTableCell op1, HyperTableCell op2, HyperTableCell op3)
   {
     queryText = convertToEnglishChars(getCellText(op3)).strip().toLowerCase(Locale.ROOT);
   }

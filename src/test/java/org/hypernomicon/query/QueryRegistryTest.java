@@ -27,6 +27,8 @@ import org.hypernomicon.model.Exceptions.HyperDataException;
 import org.hypernomicon.model.TestHyperDB;
 import org.hypernomicon.model.records.HDT_Position;
 import org.hypernomicon.query.Query.RecordQuery;
+import org.hypernomicon.query.sources.DatasetQuerySource;
+import org.hypernomicon.query.sources.QuerySource;
 import org.hypernomicon.view.cellValues.GenericNonRecordHTC;
 import org.hypernomicon.view.cellValues.HyperTableCell;
 
@@ -116,8 +118,10 @@ class QueryRegistryTest
 
     // As in a run of the query tab: every row's init, then every row's evaluate for each record
 
-    firstRow .init(firstText , blank, blank);
-    secondRow.init(secondText, blank, blank);
+    QuerySource positions = new DatasetQuerySource(hdtPosition);
+
+    firstRow .init(positions, firstText , blank, blank);
+    secondRow.init(positions, secondText, blank, blank);
 
     assertTrue (firstRow .evaluate(position, null, firstText , blank, blank), "The row searching for \"alpha\" should match");
     assertFalse(secondRow.evaluate(position, null, secondText, blank, blank), "The row searching for \"beta\" should not match");

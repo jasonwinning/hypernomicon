@@ -105,13 +105,15 @@ public abstract class Query<HDT_T extends HDT_Record>
    * and anything that needs to be undone as a result of this function should be performed
    * in {@link Query#cleanup(State state) cleanup}. Each row of a query tab has its own instance
    * of the query (see {@link QueryRegistry#newInstance(int) newInstance}), so what this function
-   * prepares from the operands can be kept in fields for {@link #evaluate evaluate}.
+   * prepares from the operands and the row's records can be kept in fields for {@link #evaluate evaluate}.
+   * @param rowSource The records this row evaluates, for a query whose work depends on them, such as on
+   * whether the row is for a single record type; the other rows of the run do not enter into it
    * @param op1 First query operand
    * @param op2 Second query operand
    * @param op3 Third query operand
    * @throws HyperDataException If an exception occurs
    */
-  public void init(HyperTableCell op1, HyperTableCell op2, HyperTableCell op3) throws HyperDataException { }
+  public void init(QuerySource rowSource, HyperTableCell op1, HyperTableCell op2, HyperTableCell op3) throws HyperDataException { }
 
   /**
    * This function will be called after the query completes regardless of whether it
