@@ -78,6 +78,7 @@ import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
 import javafx.geometry.Pos;
 import javafx.scene.control.*;
+import javafx.scene.control.Alert.AlertType;
 import javafx.scene.layout.AnchorPane;
 import javafx.scene.web.WebView;
 
@@ -350,7 +351,7 @@ public final class QueryCtrlr extends QuerySubCtrlr
 
     htFields.addRefreshHandler(tabPane::requestLayout);
 
-    htFields.addRemoveMenuItem(row -> row != htFields.getLastRow());
+    htFields.addContextMenuItem("Remove this row", row -> (row != htFields.getLastRow()) && (htFields.dataRowCount() > 1), this::removeQueryRow);
 
     resultsTable = new ResultsTable(tvResults, this);
     tvResults.setItems(FXCollections.observableList(resultsBackingList));
@@ -401,6 +402,49 @@ public final class QueryCtrlr extends QuerySubCtrlr
     return Populator.createWithIDMatching(cvtQueryType, queryTypes.stream()
       .map(queryType -> new GenericNonRecordHTC(queryType.getCode(), queryType.getCaption(), queryType.getRecordType()))
       .toList());
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /**
+   * Removes the row and renumbers the rows after it, rewriting the numbers in the custom logic expression
+   * so that each still refers to the row it did. A row the expression refers to is not removed, even when
+   * And or Or is selected, because the expression is used again if Custom is selected.
+   * <p>
+   * A row left on its own gets back the full list of query types. Once a second row has a query type,
+   * neither row's list includes Report, which needs a row to itself.
+   */
+  private void removeQueryRow(HyperTableRow row)
+  {
+    int rowNum = tvFields.getItems().indexOf(row) + 1;
+    String customLogic = tfCustomLogic.getText();
+
+    if (BoolExpression.refersToVar(customLogic, rowNum))
+    {
+      falseWithErrorPopup("Row " + rowNum + " cannot be removed because the custom logic expression refers to it.\n" +
+                          "Take it out of the expression, then remove the row.", tfCustomLogic);
+      return;
+    }
+
+    htFields.removeRow(row);
+
+    for (int rowNdx = 0; rowNdx < htFields.dataRowCount(); rowNdx++)
+      htFields.getRow(rowNdx).setCellValue(ROW_NUMBER_COL_NDX, String.valueOf(rowNdx + 1), hdtNone);
+
+    if (htFields.dataRowCount() == 1)
+    {
+      HyperTableRow onlyRow = htFields.getRow(0);
+      VariablePopulator queryTypePopulator = onlyRow.getPopulator(QUERY_TYPE_COL_NDX);
+
+      queryTypePopulator.initRow(onlyRow);
+    }
+
+    programmaticCustomLogicChange = true;
+    tfCustomLogic.setText(BoolExpression.renumberAfterRemovingVar(customLogic, rowNum));
+    programmaticCustomLogicChange = false;
+
+    htFields.doExternalRefresh();
   }
 
 //---------------------------------------------------------------------------
@@ -1195,10 +1239,11 @@ public final class QueryCtrlr extends QuerySubCtrlr
 //---------------------------------------------------------------------------
 
   /**
-   * Runs an automated test sequence covering query favorites reopened in a new query tab, in the same
-   * session and after the database is saved, closed and opened again. Invoked from the Test Console with
-   * the transient test database loaded. At the end the test deletes its records and its favorite, and if
-   * it saved the database on the way, saves it again.
+   * Runs an automated test sequence covering the Queries tab: query favorites reopened in a new query tab,
+   * in the same session and after the database is saved, closed and opened again, and the row numbers a
+   * custom expression refers to after a row is removed. Invoked from the Test Console with the transient
+   * test database loaded. At the end the test deletes its records and its favorite, and if it saved the
+   * database on the way, saves it again.
    * <p>
    * The first favorite is saved from a tab with two "where field" rows for work records, each searching
    * titles for its own text, combined with Or. That tab is never run, so its query instances never receive
@@ -1212,6 +1257,14 @@ public final class QueryCtrlr extends QuerySubCtrlr
    * opened again, which reads the favorite back from the database's settings with each cell rebuilt from
    * its ID, record type and text. Reopening it must match every cell to a choice in the new row's own
    * lists, or a row would select nothing.
+   * <p>
+   * Last, a tab with four rows, combined by a custom expression naming the first and third, has its second
+   * row removed through the row's "Remove this row" menu item. The numbers shown must then run from 1
+   * without a gap, and the expression must be rewritten to name the same rows, so it still finds the same
+   * works. Removing a row the expression names must be refused with a popup. Once removals leave one row,
+   * that row cannot be removed, and Report must be offered as its query type again; a report row cannot be
+   * removed either. The table's columns must not be sortable, since sorting would reorder the rows without
+   * renumbering them.
    */
   public static void runTests()
   {
@@ -1234,7 +1287,8 @@ public final class QueryCtrlr extends QuerySubCtrlr
 
     HDT_Work alphaWork   = db.createNewBlankRecord(hdtWork),
              bravoWork   = db.createNewBlankRecord(hdtWork),
-             charlieWork = db.createNewBlankRecord(hdtWork);
+             charlieWork = db.createNewBlankRecord(hdtWork),
+             deltaWork   = db.createNewBlankRecord(hdtWork);
 
     HDT_Person lima = db.createNewBlankRecord(hdtPerson),
                mike = db.createNewBlankRecord(hdtPerson);
@@ -1242,6 +1296,7 @@ public final class QueryCtrlr extends QuerySubCtrlr
     alphaWork  .setName(workPrefix + " alpha");
     bravoWork  .setName(workPrefix + " bravo");
     charlieWork.setName(workPrefix + " charlie");
+    deltaWork  .setName(workPrefix + " delta");
 
     lima.setName(new PersonName("Lima", "Favorite test"));
     mike.setName(new PersonName("Mike", "Favorite test"));
@@ -1251,19 +1306,25 @@ public final class QueryCtrlr extends QuerySubCtrlr
 
     // Opening the database again replaces every record object, so the steps after that find the records by ID
 
-    int alphaID = alphaWork.getID(), bravoID = bravoWork.getID(), charlieID = charlieWork.getID(), limaID = lima.getID(), mikeID = mike.getID();
+    int alphaID = alphaWork.getID(), bravoID = bravoWork.getID(), charlieID = charlieWork.getID(), deltaID = deltaWork.getID(), limaID = lima.getID(), mikeID = mike.getID();
 
-    List<TestRow> sessionRows  = List.of(new TestRow(qtWorks  , QUERY_WHERE_FIELD   , tagTitle .num                       , itemOpContain, -1       , "favorite test alpha"),
-                                         new TestRow(qtWorks  , QUERY_WHERE_FIELD   , tagTitle .num                       , itemOpContain, -1       , "favorite test bravo")),
+    List<TestRow> sessionRows  = List.of(new TestRow(qtWorks  , QUERY_WHERE_FIELD   , tagTitle .num                        , itemOpContain, -1       , "favorite test alpha"),
+                                         new TestRow(qtWorks  , QUERY_WHERE_FIELD   , tagTitle .num                        , itemOpContain, -1       , "favorite test bravo")),
 
-                  reloadedRows = List.of(new TestRow(qtWorks  , QUERY_WHERE_FIELD   , tagTitle .num                       , itemOpContain, -1       , "favorite test alpha"),
-                                         new TestRow(qtWorks  , QUERY_WHERE_FIELD   , tagAuthor.num                       , itemOpEqualTo, limaID   , ""),
-                                         new TestRow(qtPersons, QUERY_WHERE_RELATIVE, RelationType.rtAuthorOfWork.getCode(), itemOpEqualTo, charlieID, ""));
+                  reloadedRows = List.of(new TestRow(qtWorks  , QUERY_WHERE_FIELD   , tagTitle .num                        , itemOpContain, -1       , "favorite test alpha"),
+                                         new TestRow(qtWorks  , QUERY_WHERE_FIELD   , tagAuthor.num                        , itemOpEqualTo, limaID   , ""),
+                                         new TestRow(qtPersons, QUERY_WHERE_RELATIVE, RelationType.rtAuthorOfWork.getCode(), itemOpEqualTo, charlieID, "")),
+
+                  numberedRows = List.of(new TestRow(qtWorks  , QUERY_WHERE_FIELD   , tagTitle .num                        , itemOpContain, -1       , "favorite test alpha"),
+                                         new TestRow(qtWorks  , QUERY_WHERE_FIELD   , tagTitle .num                        , itemOpContain, -1       , "favorite test bravo"),
+                                         new TestRow(qtWorks  , QUERY_WHERE_FIELD   , tagTitle .num                        , itemOpContain, -1       , "favorite test charlie"),
+                                         new TestRow(qtWorks  , QUERY_WHERE_FIELD   , tagTitle .num                        , itemOpContain, -1       , "favorite test delta"));
 
     // Cross-step state: the tabs the test opens, the first favorite, the second favorite's cells as saved,
     // and whether the test has saved the database
 
-    QueryCtrlr[] savedFromTab = new QueryCtrlr[1], reopenedTab = new QueryCtrlr[1], reloadSourceTab = new QueryCtrlr[1], reloadedTab = new QueryCtrlr[1];
+    QueryCtrlr[] savedFromTab = new QueryCtrlr[1], reopenedTab = new QueryCtrlr[1], reloadSourceTab = new QueryCtrlr[1], reloadedTab = new QueryCtrlr[1],
+                 numberedTab = new QueryCtrlr[1];
     QueryFavorite[] sessionFav = new QueryFavorite[1];
     List<String> savedFavCells = new ArrayList<>();
     boolean[] savedToDisk = { false };
@@ -1272,7 +1333,7 @@ public final class QueryCtrlr extends QuerySubCtrlr
 
     seq.setFinalizer(() -> runDelayedInFXThread(1, 200, () ->
     {
-      for (QueryCtrlr ctrlr : Arrays.asList(reloadedTab[0], reloadSourceTab[0], reopenedTab[0], savedFromTab[0]))
+      for (QueryCtrlr ctrlr : Arrays.asList(numberedTab[0], reloadedTab[0], reloadSourceTab[0], reopenedTab[0], savedFromTab[0]))
       {
         if ((ctrlr == null) || (ctrlr.tabPane.getTabs().contains(ctrlr.getTab()) == false)) continue;
 
@@ -1285,7 +1346,8 @@ public final class QueryCtrlr extends QuerySubCtrlr
         nullSwitch(findFavorite(reloadedFavName), fav -> fav.removeFromList(ui.mnuQueries.getItems()));
         ui.updateFavorites();
 
-        Stream.<HDT_Record>of(db.works.getByID(alphaID), db.works.getByID(bravoID), db.works.getByID(charlieID), db.persons.getByID(limaID), db.persons.getByID(mikeID))
+        Stream.<HDT_Record>of(db.works.getByID(alphaID), db.works.getByID(bravoID), db.works.getByID(charlieID), db.works.getByID(deltaID),
+                              db.persons.getByID(limaID), db.persons.getByID(mikeID))
               .filter(Objects::nonNull)
               .forEach(db::deleteRecord);
 
@@ -1424,9 +1486,143 @@ public final class QueryCtrlr extends QuerySubCtrlr
 
       .thenRunAfterDelay(() -> assertRunFinds(reloadedTab[0], "The reloaded favorite", db.works.getByID(alphaID), db.works.getByID(bravoID), db.persons.getByID(mikeID)))
 
+      // Row numbers: a tab with four rows, each finding one work by its title, combined by a custom
+      // expression naming the alpha and charlie rows. The table's columns cannot be sorted, since sorting
+      // would reorder the rows without renumbering them.
+
+      .thenRunAfterDelay(() ->
+      {
+        QueryCtrlr ctrlr = numberedTab[0] = openTestTab();
+
+        assertTrue(ctrlr.tvFields.getColumns().stream().noneMatch(TableColumn::isSortable), "A column of the query rows table can be sorted.");
+
+        ctrlr.setUpTestRows(numberedRows);
+        ctrlr.tfCustomLogic.setText("1 or 3");
+        ctrlr.tgLogic.selectToggle(ctrlr.btnCustom);
+      })
+
+      // Remove the second row through its "Remove this row" menu item. The rows after it are renumbered, and
+      // the expression's 3 becomes 2, so it still names the alpha and charlie rows and finds those works.
+
+      .thenRunAfterDelay(() ->
+      {
+        QueryCtrlr ctrlr = numberedTab[0];
+
+        ctrlr.removeRowWithMenuItem(ctrlr.htFields.getRow(1));
+
+        assertRowTextsAndNumbers(ctrlr, List.of("favorite test alpha", "favorite test charlie", "favorite test delta"), "after the second row was removed");
+        assertEquals("1 or 2", ctrlr.tfCustomLogic.getText(), "The custom expression was not renumbered after the second row was removed.");
+        assertSame(ctrlr.btnCustom, ctrlr.tgLogic.getSelectedToggle(), "Custom logic is no longer selected after the second row was removed.");
+
+        assertRunFinds(ctrlr, "\"1 or 2\", after the second row was removed,", db.works.getByID(alphaID), db.works.getByID(charlieID));
+      })
+
+      // No popup so far; the next popup expectation clears the record of any earlier one
+
+      .thenExpectLackOfPopupAfterDelay()
+
+      // The charlie row, now the second, cannot be removed while the expression refers to it
+
+      .thenRunAfterDelay(() -> numberedTab[0].removeRowWithMenuItem(numberedTab[0].htFields.getRow(1)))
+
+      .thenExpectPopupAfterDelay("Row 2 cannot be removed because the custom logic expression refers to it.\n" +
+                                 "Take it out of the expression, then remove the row.", AlertType.ERROR)
+
+      .thenRunAfterDelay(() ->
+      {
+        assertRowTextsAndNumbers(numberedTab[0], List.of("favorite test alpha", "favorite test charlie", "favorite test delta"), "after removing the second row was refused");
+        assertEquals("1 or 2", numberedTab[0].tfCustomLogic.getText(), "The custom expression changed when removing a row it refers to was refused.");
+      })
+
+      // With the expression naming only the alpha row, remove the delta and charlie rows. The alpha row, left
+      // on its own, cannot be removed, and its list of query types offers Report again.
+
+      .thenRunAfterDelay(() ->
+      {
+        QueryCtrlr ctrlr = numberedTab[0];
+
+        ctrlr.tfCustomLogic.setText("1");
+        ctrlr.removeRowWithMenuItem(ctrlr.htFields.getRow(2));
+        ctrlr.removeRowWithMenuItem(ctrlr.htFields.getRow(1));
+
+        assertRowTextsAndNumbers(ctrlr, List.of("favorite test alpha"), "after the delta and charlie rows were removed");
+        assertEquals("1", ctrlr.tfCustomLogic.getText(), "The custom expression changed when rows it does not refer to were removed.");
+
+        HyperTableRow onlyRow = ctrlr.htFields.getRow(0);
+        VariablePopulator queryTypePopulator = onlyRow.getPopulator(QUERY_TYPE_COL_NDX);
+
+        ctrlr.assertRemoveRowHidden(onlyRow, "the only row");
+        assertNotNull(queryTypePopulator.getChoiceByID(onlyRow, qtReport.getCode()), "Report is not offered as the query type of the row left on its own.");
+      })
+
+      // Make the row a report: a report row cannot be removed either
+
+      .thenRunAfterDelay(() ->
+      {
+        QueryCtrlr ctrlr = numberedTab[0];
+        HyperTableRow onlyRow = ctrlr.htFields.getRow(0);
+
+        ctrlr.disableAutoShowDropdownList = true;
+        ctrlr.htFields.selectID(QUERY_TYPE_COL_NDX, onlyRow, qtReport.getCode());
+        ctrlr.disableAutoShowDropdownList = false;
+
+        assertEquals(qtReport.getCode(), onlyRow.getID(QUERY_TYPE_COL_NDX), "The row's query type could not be set to Report.");
+
+        ctrlr.assertRemoveRowHidden(onlyRow, "a report row");
+      })
+
       .thenExpectLackOfPopupAfterDelay()
 
       .start();
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /** The row's "Remove this row" context menu item, whether or not it is shown for the row */
+  private MenuItemSchema<? extends HDT_Record, HyperTableRow> removeRowMenuItem(HyperTableRow row)
+  {
+    MenuItemSchema<? extends HDT_Record, HyperTableRow> schema = findFirst(htFields.getContextMenuSchemata(), _schema -> "Remove this row".equals(_schema.getCaption(row)));
+
+    assertNotNull(schema, "The row has no \"Remove this row\" menu item.");
+
+    return schema;
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /** Removes the row through its "Remove this row" context menu item, running what a right-click and choosing the item runs. */
+  private void removeRowWithMenuItem(HyperTableRow row)
+  {
+    MenuItemSchema<? extends HDT_Record, HyperTableRow> schema = removeRowMenuItem(row);
+
+    assertTrue(schema.testWhetherToShow(row), "The \"Remove this row\" menu item is hidden for the row.");
+
+    schema.doAction(row);
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /** Asserts that the row's "Remove this row" context menu item is not shown for it. */
+  private void assertRemoveRowHidden(HyperTableRow row, String rowDesc)
+  {
+    assertFalse(removeRowMenuItem(row).testWhetherToShow(row), "The \"Remove this row\" menu item is shown for " + rowDesc + '.');
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /** Asserts that the tab's rows have the given texts as operand 3, in that order, and show the numbers 1, 2, 3 and so on. */
+  private static void assertRowTextsAndNumbers(QueryCtrlr ctrlr, List<String> op3Texts, String when)
+  {
+    List<HyperTableRow> rows = ctrlr.htFields.dataRowStream().toList();
+
+    assertEquals(op3Texts, rows.stream().map(row -> getCellText(row.getCell(OPERAND_3_COL_NDX))).toList(), "Wrong rows " + when + '.');
+
+    for (int rowNdx = 0; rowNdx < rows.size(); rowNdx++)
+      assertEquals(String.valueOf(rowNdx + 1), rows.get(rowNdx).getText(ROW_NUMBER_COL_NDX), "Row " + (rowNdx + 1) + " shows the wrong number " + when + '.');
   }
 
 //---------------------------------------------------------------------------

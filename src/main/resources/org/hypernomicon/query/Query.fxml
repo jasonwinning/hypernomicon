@@ -33,11 +33,11 @@
      <TableView fx:id="tvFields" editable="true" layoutX="-2.0" layoutY="-1.0" prefHeight="245.0" prefWidth="1057.0" AnchorPane.bottomAnchor="35.0" AnchorPane.leftAnchor="-2.0" AnchorPane.rightAnchor="2.0" AnchorPane.topAnchor="-1.0">
        <columns>
          <TableColumn maxWidth="36.0" minWidth="36.0" prefWidth="36.0" resizable="false" sortable="false" />
-         <TableColumn prefWidth="96.0" text="Query Type" />
-         <TableColumn prefWidth="212.0" text="Query" />
-         <TableColumn prefWidth="220.0" text="Parameter 1" />
-         <TableColumn prefWidth="225.0" text="Parameter 2" />
-         <TableColumn prefWidth="209.0" text="Parameter 3" />
+         <TableColumn prefWidth="96.0" sortable="false" text="Query Type" />
+         <TableColumn prefWidth="212.0" sortable="false" text="Query" />
+         <TableColumn prefWidth="220.0" sortable="false" text="Parameter 1" />
+         <TableColumn prefWidth="225.0" sortable="false" text="Parameter 2" />
+         <TableColumn prefWidth="209.0" sortable="false" text="Parameter 3" />
        </columns>
      </TableView>
      <AnchorPane maxHeight="35.0" minHeight="35.0" prefHeight="35.0" prefWidth="200.0"
