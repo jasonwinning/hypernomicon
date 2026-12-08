@@ -59,6 +59,7 @@ import org.hypernomicon.testTools.FXTestSequencer;
 import org.hypernomicon.view.HyperFavorites.QueryFavorite;
 import org.hypernomicon.view.HyperFavorites.QueryRow;
 import org.hypernomicon.view.cellValues.*;
+import org.hypernomicon.view.mainText.MainTextCtrlr;
 import org.hypernomicon.view.mainText.MainTextWrapper;
 import org.hypernomicon.view.populators.*;
 import org.hypernomicon.view.populators.QueryPopulator.QueryCell;
@@ -289,6 +290,8 @@ public final class QueryCtrlr extends QuerySubCtrlr
 
         disableAutoShowDropdownList = tempDASD;
 
+        boolean autoShowNext = (tempDASD == false) && (HyperTableCell.isEmpty(cellVal) == false);  // Clearing operand 1 opens no other operand's dropdown list
+
         int op1ID = getCellID(cellVal); // This is the number corresponding to the Tag entered if this is a Tag column, or the number corresponding
                                         // to the relation if this is a relation column
 
@@ -301,20 +304,20 @@ public final class QueryCtrlr extends QuerySubCtrlr
 
           if (operatorCell == null)
           {
-            if ((tempDASD == false) && queryHasOperand(query, getQueryType(row), 2, cellVal, GenericNonRecordHTC.blankCell))
+            if (autoShowNext && queryHasOperand(query, getQueryType(row), 2, cellVal, GenericNonRecordHTC.blankCell))
               htFields.edit(row, OPERAND_2_COL_NDX);
           }
           else
           {
             row.setCellValue(nextColNdx, operatorCell);
 
-            if ((tempDASD == false) && queryHasOperand(query, getQueryType(row), 3, cellVal, operatorCell))
+            if (autoShowNext && queryHasOperand(query, getQueryType(row), 3, cellVal, operatorCell))
               htFields.edit(row, OPERAND_3_COL_NDX);
           }
         }
         else
         {
-          if ((tempDASD == false) && queryHasOperand(query, getQueryType(row), 2, cellVal, GenericNonRecordHTC.blankCell))
+          if (autoShowNext && queryHasOperand(query, getQueryType(row), 2, cellVal, GenericNonRecordHTC.blankCell))
             htFields.edit(row, OPERAND_2_COL_NDX);
         }
       }
@@ -336,7 +339,7 @@ public final class QueryCtrlr extends QuerySubCtrlr
 
       disableAutoShowDropdownList = tempDASD;
 
-      if (disableAutoShowDropdownList) return;
+      if (disableAutoShowDropdownList || HyperTableCell.isEmpty(cellVal)) return;  // Clearing operand 2 opens no dropdown list for operand 3
 
       if (queryHasOperand(query, getQueryType(row), 3, row.getCell(OPERAND_1_COL_NDX), cellVal))
         htFields.edit(row, OPERAND_3_COL_NDX);
@@ -1240,8 +1243,8 @@ public final class QueryCtrlr extends QuerySubCtrlr
   /**
    * Runs an automated test sequence covering the Queries tab: query favorites reopened in a new query tab,
    * in the same session and after the database is saved, closed and opened again, the row numbers a
-   * custom expression refers to after a row is removed, and searches for mentions while the mentions index
-   * is rebuilding. Invoked from the Test Console with the transient
+   * custom expression refers to after a row is removed, searches for mentions while the mentions index is
+   * rebuilding, and how each shape of query sets up its operands. Invoked from the Test Console with the transient
    * test database loaded. At the end the test deletes its records and its favorite, and if it saved the
    * database on the way, saves it again.
    * <p>
@@ -1269,6 +1272,11 @@ public final class QueryCtrlr extends QuerySubCtrlr
    * Then a search for descriptions mentioning a record, started the way the main window's command starts
    * it while the mentions index is rebuilding, must wait for the rebuild and find the mention. Cancelling
    * that wait must stop the search but not the rebuild, so a later search still finds the mention.
+   * <p>
+   * Last, rows of each shape of query are set up one at a time, each cell chosen through the change
+   * handlers: what each operand offers, which operator is preselected, which operands are cleared when an
+   * earlier one changes, and which queries and operands are kept when the query type changes. Choosing an
+   * operand's value must open the next operand's dropdown list, and clearing the value must open none.
    */
   public static void runTests()
   {
@@ -1328,7 +1336,7 @@ public final class QueryCtrlr extends QuerySubCtrlr
     // and whether the test has saved the database
 
     QueryCtrlr[] savedFromTab = new QueryCtrlr[1], reopenedTab = new QueryCtrlr[1], reloadSourceTab = new QueryCtrlr[1], reloadedTab = new QueryCtrlr[1],
-                 numberedTab = new QueryCtrlr[1], mentionsTab = new QueryCtrlr[1];
+                 numberedTab = new QueryCtrlr[1], mentionsTab = new QueryCtrlr[1], wiringTab = new QueryCtrlr[1];
     QueryFavorite[] sessionFav = new QueryFavorite[1];
     List<String> savedFavCells = new ArrayList<>();
     boolean[] savedToDisk = { false };
@@ -1337,7 +1345,7 @@ public final class QueryCtrlr extends QuerySubCtrlr
 
     seq.setFinalizer(() -> runDelayedInFXThread(1, 200, () ->
     {
-      for (QueryCtrlr ctrlr : Arrays.asList(mentionsTab[0], numberedTab[0], reloadedTab[0], reloadSourceTab[0], reopenedTab[0], savedFromTab[0]))
+      for (QueryCtrlr ctrlr : Arrays.asList(wiringTab[0], mentionsTab[0], numberedTab[0], reloadedTab[0], reloadSourceTab[0], reopenedTab[0], savedFromTab[0]))
       {
         if ((ctrlr == null) || (ctrlr.tabPane.getTabs().contains(ctrlr.getTab()) == false)) continue;
 
@@ -1620,6 +1628,308 @@ public final class QueryCtrlr extends QuerySubCtrlr
 
       .thenRunAfterDelay(() -> assertRunFinds(mentionsTab[0], "The search after the rebuild finished", db.works.getByID(alphaID)))
 
+      // Operand wiring, in a tab of its own, one row at a time, each cell chosen through the same change
+      // handlers as a user's choice: what each operand offers, which operator is preselected, which
+      // operands are cleared when an earlier one changes, which queries are kept when the row's query
+      // type changes, and which operand's dropdown list opens next. An operand given records without the
+      // query saying it holds records shows internal error 90232, which the check for popups at the end
+      // catches.
+
+      // "list all records" takes no operands, and is kept when the query type changes
+
+      .thenRunAfterDelay(() ->
+      {
+        QueryCtrlr ctrlr = wiringTab[0] = openTestTab();
+        ctrlr.disableAutoShowDropdownList = true;  // No dropdown list opens as the steps choose cells, until the last steps check which one opens
+
+        HyperTableRow row = ctrlr.newWiringRow(qtWorks, QUERY_LIST_ALL);
+
+        ctrlr.assertNoOperands(row, 1, "\"list all records\"");
+
+        ctrlr.htFields.selectID(QUERY_TYPE_COL_NDX, row, qtPersons.getCode());
+
+        assertEquals(QUERY_LIST_ALL, row.getID(QUERY_COL_NDX), "\"list all records\" was cleared when the query type changed.");
+      })
+
+      // The three queries that take free text in operand 1 have no other operand, and keep the query and
+      // the text when the query type changes
+
+      .thenRunAfterDelay(() ->
+      {
+        QueryCtrlr ctrlr = wiringTab[0];
+
+        for (int queryID : List.of(QUERY_WITH_NAME_CONTAINING, QUERY_ANY_FIELD_CONTAINS, QUERY_MATCHING_STRING))
+        {
+          HyperTableRow row = ctrlr.newWiringRow(qtWorks, queryID);
+          String desc = '"' + row.getText(QUERY_COL_NDX) + '"';
+
+          assertFalse(ctrlr.isRestricted(row, OPERAND_1_COL_NDX), desc + ": operand 1 does not take free text.");
+          ctrlr.assertNoOperands(row, 2, desc);
+
+          row.setCellValue(OPERAND_1_COL_NDX, new GenericNonRecordHTC("favorite test", hdtNone));
+          ctrlr.htFields.selectID(QUERY_TYPE_COL_NDX, row, qtPersons.getCode());
+
+          assertEquals(queryID        , row.getID  (QUERY_COL_NDX)    , desc + " was cleared when the query type changed.");
+          assertEquals("favorite test", row.getText(OPERAND_1_COL_NDX), desc + ": operand 1 was cleared when the query type changed.");
+        }
+      })
+
+      // "with any text that would link to this record": operand 1 offers record types and operand 2 the
+      // records of the type chosen, and changing operand 1 clears operand 2. The query and both operands are
+      // kept when the query type changes. "show specified record", of the same shape, is cleared instead.
+
+      .thenRunAfterDelay(() ->
+      {
+        QueryCtrlr ctrlr = wiringTab[0];
+        List<HDT_Person> people = List.of(db.persons.getByID(limaID), db.persons.getByID(mikeID));
+        HDT_Work alpha = db.works.getByID(alphaID);
+
+        HyperTableRow row = ctrlr.newWiringRow(qtAllRecords, QUERY_MATCHING_RECORD);
+        String desc = '"' + row.getText(QUERY_COL_NDX) + '"';
+
+        ctrlr.assertOffersRecordTypes(row, OPERAND_1_COL_NDX, desc + ", operand 1,");
+
+        ctrlr.htFields.selectType(OPERAND_1_COL_NDX, row, hdtPerson);
+        ctrlr.assertOffersRecords(row, OPERAND_2_COL_NDX, hdtPerson, people, desc + ", operand 2 for people,");
+
+        ctrlr.htFields.selectID(OPERAND_2_COL_NDX, row, limaID);
+        ctrlr.htFields.selectType(OPERAND_1_COL_NDX, row, hdtWork);
+
+        assertEquals("", row.getText(OPERAND_2_COL_NDX), desc + ": operand 2 was not cleared when operand 1 changed.");
+        ctrlr.assertOffersRecords(row, OPERAND_2_COL_NDX, hdtWork, List.of(alpha), desc + ", operand 2 for works,");
+
+        ctrlr.htFields.selectID(OPERAND_2_COL_NDX, row, alphaID);
+        ctrlr.htFields.selectID(QUERY_TYPE_COL_NDX, row, qtWorks.getCode());
+
+        assertEquals(QUERY_MATCHING_RECORD, row.getID(QUERY_COL_NDX)                   , desc + " was cleared when the query type changed.");
+        assertEquals(hdtWork              , getCellType(row.getCell(OPERAND_1_COL_NDX)), desc + ": operand 1 was cleared when the query type changed.");
+        assertEquals(alphaID              , row.getID(OPERAND_2_COL_NDX)               , desc + ": operand 2 was cleared when the query type changed.");
+
+        row = ctrlr.newWiringRow(qtAllRecords, QUERY_RECORD_EQUALS);
+
+        ctrlr.htFields.selectType(OPERAND_1_COL_NDX , row, hdtPerson);
+        ctrlr.htFields.selectID  (OPERAND_2_COL_NDX , row, limaID);
+        ctrlr.htFields.selectID  (QUERY_TYPE_COL_NDX, row, qtPersons.getCode());
+
+        assertEquals(-1, row.getID(QUERY_COL_NDX), "\"show specified record\" was kept when the query type changed.");
+        ctrlr.assertNoOperands(row, 1, "\"show specified record\" after the query type changed");
+      })
+
+      // "with any text that would link to this work or its child works" offers works in operand 1, and
+      // "record type equals" record types; neither has a second operand
+
+      .thenRunAfterDelay(() ->
+      {
+        QueryCtrlr ctrlr = wiringTab[0];
+
+        HyperTableRow row = ctrlr.newWiringRow(qtAllRecords, QUERY_MATCHING_WORK_OR_SUBWORKS);
+        String desc = '"' + row.getText(QUERY_COL_NDX) + '"';
+
+        ctrlr.assertOffersRecords(row, OPERAND_1_COL_NDX, hdtWork, List.of(db.works.getByID(alphaID)), desc + ", operand 1,");
+        ctrlr.assertNoOperands(row, 2, desc);
+
+        row = ctrlr.newWiringRow(qtAllRecords, QUERY_RECORD_TYPE);
+        desc = '"' + row.getText(QUERY_COL_NDX) + '"';
+
+        ctrlr.assertOffersRecordTypes(row, OPERAND_1_COL_NDX, desc + ", operand 1,");
+        ctrlr.assertNoOperands(row, 2, desc);
+      })
+
+      // "where field" for works: operand 1 offers the work fields. A text field offers the text operators,
+      // with "Contains text" preselected and free text in operand 3; an operator that takes no value leaves
+      // operand 3 closed. Authors offer the record operators, with "Is or includes record" preselected and
+      // people in operand 3. Choosing another field clears operand 3, and changing the query type clears
+      // the query and its operands.
+
+      .thenRunAfterDelay(() ->
+      {
+        QueryCtrlr ctrlr = wiringTab[0];
+        List<HDT_Person> people = List.of(db.persons.getByID(limaID), db.persons.getByID(mikeID));
+
+        List<String> textOperators   = List.of("Is exactly"           , "Is not"         , "Contains text", "Doesn't contain text", "Is empty", "Is not empty"),
+                     recordOperators = List.of("Is or includes record", "Excludes record", "Contains text", "Doesn't contain text", "Is empty", "Is not empty");
+
+        HyperTableRow row = ctrlr.newWiringRow(qtWorks, QUERY_WHERE_FIELD);
+        List<Integer> fieldIDs = ctrlr.choiceIDs(row, OPERAND_1_COL_NDX);
+
+        assertTrue(fieldIDs.containsAll(List.of(tagTitle.num, tagAuthor.num)) && (fieldIDs.contains(tagParentFolder.num) == false),
+                   "Operand 1 of \"where field\" for works offers the wrong fields.");
+
+        ctrlr.htFields.selectID(OPERAND_1_COL_NDX, row, tagTitle.num);
+
+        assertEquals(textOperators     , ctrlr.choiceTexts(row, OPERAND_2_COL_NDX), "Wrong operators for Title.");
+        assertEquals(itemOpContain.favID, row.getID(OPERAND_2_COL_NDX)            , "\"Contains text\" was not preselected for Title.");
+        assertFalse(ctrlr.isRestricted(row, OPERAND_3_COL_NDX), "Operand 3 does not take free text for Title contains.");
+
+        ctrlr.htFields.selectID(OPERAND_2_COL_NDX, row, itemOpEmpty.favID);
+        ctrlr.assertNoOperands(row, 3, "Title is empty");
+
+        ctrlr.htFields.selectID(OPERAND_1_COL_NDX, row, tagAuthor.num);
+
+        assertEquals(recordOperators    , ctrlr.choiceTexts(row, OPERAND_2_COL_NDX), "Wrong operators for Authors.");
+        assertEquals(itemOpEqualTo.favID, row.getID(OPERAND_2_COL_NDX)             , "\"Is or includes record\" was not preselected for Authors.");
+        ctrlr.assertOffersRecords(row, OPERAND_3_COL_NDX, hdtPerson, people, "Operand 3 for Authors");
+
+        ctrlr.htFields.selectID(OPERAND_3_COL_NDX, row, limaID);
+        ctrlr.htFields.selectID(OPERAND_1_COL_NDX, row, tagTitle.num);
+
+        assertEquals(itemOpContain.favID, row.getID(OPERAND_2_COL_NDX), "\"Contains text\" was not preselected when the field changed back to Title.");
+        assertEquals("", row.getText(OPERAND_3_COL_NDX), "Operand 3 was not cleared when the field changed.");
+        assertFalse(ctrlr.isRestricted(row, OPERAND_3_COL_NDX), "Operand 3 still offers people after the field changed to Title.");
+
+        ctrlr.htFields.selectID(QUERY_TYPE_COL_NDX, row, qtPersons.getCode());
+
+        assertEquals(-1, row.getID(QUERY_COL_NDX), "\"where field\" was kept when the query type changed.");
+        ctrlr.assertNoOperands(row, 1, "\"where field\" after the query type changed");
+      })
+
+      // "where field" on a true/false field offers only "Is true" and "Is false", preselects neither, and
+      // takes no value; on a true/false/unset field it also offers the empty operators
+
+      .thenRunAfterDelay(() ->
+      {
+        QueryCtrlr ctrlr = wiringTab[0];
+
+        HyperTableRow row = ctrlr.newWiringRow(qtFiles, QUERY_WHERE_FIELD);
+        ctrlr.htFields.selectID(OPERAND_1_COL_NDX, row, tagAnnotated.num);
+
+        assertEquals(List.of("Is true", "Is false"), ctrlr.choiceTexts(row, OPERAND_2_COL_NDX), "Wrong operators for a misc. file's Annotated field.");
+        assertEquals("", row.getText(OPERAND_2_COL_NDX), "An operator was preselected for a misc. file's Annotated field.");
+
+        ctrlr.htFields.selectID(OPERAND_2_COL_NDX, row, itemOpTrue.favID);
+        ctrlr.assertNoOperands(row, 3, "Annotated is true");
+
+        row = ctrlr.newWiringRow(qtArguments, QUERY_WHERE_FIELD);
+        ctrlr.htFields.selectID(OPERAND_1_COL_NDX, row, tagIsArgument.num);
+
+        assertEquals(List.of("Is true", "Is false", "Is empty", "Is not empty"), ctrlr.choiceTexts(row, OPERAND_2_COL_NDX), "Wrong operators for an argument's true/false/unset field.");
+      })
+
+      // "where set of records related by being" for people: operand 1 offers the relations whose object is a
+      // person; a relation offers the record operators, with "Is or includes record" preselected and the
+      // relation's subjects (works, for authors of works) in operand 3
+
+      .thenRunAfterDelay(() ->
+      {
+        QueryCtrlr ctrlr = wiringTab[0];
+
+        HyperTableRow row = ctrlr.newWiringRow(qtPersons, QUERY_WHERE_RELATIVE);
+
+        assertTrue(ctrlr.choiceIDs(row, OPERAND_1_COL_NDX).contains(RelationType.rtAuthorOfWork.getCode()), "Operand 1 of \"where set of records related by being\" for people does not offer authors of works.");
+
+        ctrlr.htFields.selectID(OPERAND_1_COL_NDX, row, RelationType.rtAuthorOfWork.getCode());
+
+        assertEquals(List.of("Is or includes record", "Excludes record", "Contains text", "Doesn't contain text", "Is empty", "Is not empty"),
+                     ctrlr.choiceTexts(row, OPERAND_2_COL_NDX), "Wrong operators for the authors of works relation.");
+        assertEquals(itemOpEqualTo.favID, row.getID(OPERAND_2_COL_NDX), "\"Is or includes record\" was not preselected for the authors of works relation.");
+        ctrlr.assertOffersRecords(row, OPERAND_3_COL_NDX, hdtWork, List.of(db.works.getByID(alphaID)), "Operand 3 for the authors of works relation");
+      })
+
+      // "where key works": operand 1 offers its operators, with none preselected. "Include record" offers
+      // works and misc. files in operand 2, and records of the type chosen in operand 3; "Empty" takes no
+      // other operand. "where displayed records" offers the types of record a description can display.
+
+      .thenRunAfterDelay(() ->
+      {
+        QueryCtrlr ctrlr = wiringTab[0];
+
+        HyperTableRow row = ctrlr.newWiringRow(qtAllRecords, QUERY_WHERE_KEY_WORKS);
+
+        assertEquals(List.of("Include record", "Exclude record", "Empty", "Not empty"), ctrlr.choiceTexts(row, OPERAND_1_COL_NDX), "Wrong operators for \"where key works\".");
+        assertEquals("", row.getText(OPERAND_1_COL_NDX), "An operator was preselected for \"where key works\".");
+
+        ctrlr.htFields.selectID(OPERAND_1_COL_NDX, row, itemOpEqualTo.favID);
+        assertEquals(Set.of(hdtWork, hdtMiscFile), Set.copyOf(ctrlr.choiceTypes(row, OPERAND_2_COL_NDX)), "Wrong record types for \"where key works\" include record.");
+
+        ctrlr.htFields.selectType(OPERAND_2_COL_NDX, row, hdtWork);
+        ctrlr.assertOffersRecords(row, OPERAND_3_COL_NDX, hdtWork, List.of(db.works.getByID(alphaID)), "Operand 3 for \"where key works\" include work");
+
+        ctrlr.htFields.selectID(OPERAND_1_COL_NDX, row, itemOpEmpty.favID);
+        ctrlr.assertNoOperands(row, 2, "\"where key works\" empty");
+
+        row = ctrlr.newWiringRow(qtAllRecords, QUERY_WHERE_DISPLAYED_RECORDS);
+        ctrlr.htFields.selectID(OPERAND_1_COL_NDX, row, itemOpEqualTo.favID);
+
+        assertEquals(Set.copyOf(MainTextCtrlr.displayedTypesStream().toList()), Set.copyOf(ctrlr.choiceTypes(row, OPERAND_2_COL_NDX)), "Wrong record types for \"where displayed records\" include record.");
+      })
+
+      // Clearing operand 1 of "where field" or "where set of records related by being" leaves its list of
+      // fields or relations as it was, and clears operand 2 and its list of operators. Both are checked
+      // before the step fails, so its message names every problem. Before the change, clearing operand 1
+      // emptied its own list instead of operand 2's, so no field or relation could be chosen again until
+      // the query was, and operand 2 still offered the previous field's operators.
+
+      .thenRunAfterDelay(() ->
+      {
+        QueryCtrlr ctrlr = wiringTab[0];
+        List<String> problems = new ArrayList<>();
+
+        ctrlr.checkClearingOperand1(qtWorks  , QUERY_WHERE_FIELD   , tagTitle.num                         , problems);
+        ctrlr.checkClearingOperand1(qtPersons, QUERY_WHERE_RELATIVE, RelationType.rtAuthorOfWork.getCode(), problems);
+
+        assertEquals(List.of(), problems, "Clearing operand 1 left the wrong operands.");
+      })
+
+      // Choosing an operand's value opens the dropdown list of the next operand, and clearing the value
+      // opens none. A list opens after a delay, so each step checks what the step before it opened. Before
+      // the change, clearing operand 1 of "where field" opened operand 2's list, and clearing operand 2 of
+      // "where key works" after "Include record" opened operand 3's.
+
+      .thenRunAfterDelay(() ->
+      {
+        QueryCtrlr ctrlr = wiringTab[0];
+        HyperTableRow row = ctrlr.newWiringRow(qtWorks, QUERY_WHERE_FIELD);
+
+        ctrlr.disableAutoShowDropdownList = false;
+        ctrlr.htFields.selectID(OPERAND_1_COL_NDX, row, tagTitle.num);  // "Contains text" is preselected, so operand 3 opens
+      })
+
+      .thenRunAfterDelay(() -> assertEquals(OPERAND_3_COL_NDX, wiringTab[0].editingColNdx(), "Choosing Title for \"where field\" did not open operand 3."))
+
+      .thenRun(() -> wiringTab[0].htFields.cancelEditing())
+
+      .thenRunAfterDelay(() ->
+      {
+        QueryCtrlr ctrlr = wiringTab[0];
+
+        assertEquals(-1, ctrlr.editingColNdx(), "Operand 3 of \"where field\" was still open after editing was cancelled.");
+        ctrlr.htFields.getRow(0).setCellValue(OPERAND_1_COL_NDX, "", hdtNone);
+      })
+
+      .thenRunAfterDelay(() -> assertEquals(-1, wiringTab[0].editingColNdx(), "Clearing operand 1 of \"where field\" opened a dropdown list."))
+
+      .thenRunAfterDelay(() ->
+      {
+        QueryCtrlr ctrlr = wiringTab[0];
+        ctrlr.disableAutoShowDropdownList = true;
+
+        HyperTableRow row = ctrlr.newWiringRow(qtAllRecords, QUERY_WHERE_KEY_WORKS);
+        ctrlr.htFields.selectID(OPERAND_1_COL_NDX, row, itemOpEqualTo.favID);
+
+        ctrlr.disableAutoShowDropdownList = false;
+        ctrlr.htFields.selectType(OPERAND_2_COL_NDX, row, hdtWork);  // Operand 3 opens, offering works
+      })
+
+      .thenRunAfterDelay(() -> assertEquals(OPERAND_3_COL_NDX, wiringTab[0].editingColNdx(), "Choosing works for \"where key works\" did not open operand 3."))
+
+      .thenRun(() -> wiringTab[0].htFields.cancelEditing())
+
+      .thenRunAfterDelay(() ->
+      {
+        QueryCtrlr ctrlr = wiringTab[0];
+
+        assertEquals(-1, ctrlr.editingColNdx(), "Operand 3 of \"where key works\" was still open after editing was cancelled.");
+        ctrlr.htFields.getRow(0).setCellValue(OPERAND_2_COL_NDX, "", hdtNone);
+      })
+
+      .thenRunAfterDelay(() ->
+      {
+        QueryCtrlr ctrlr = wiringTab[0];
+        ctrlr.disableAutoShowDropdownList = true;
+
+        assertEquals(-1, ctrlr.editingColNdx(), "Clearing operand 2 of \"where key works\" opened a dropdown list.");
+      })
+
       .thenExpectLackOfPopupAfterDelay()
 
       .start();
@@ -1658,6 +1968,111 @@ public final class QueryCtrlr extends QuerySubCtrlr
   private void assertRemoveRowHidden(HyperTableRow row, String rowDesc)
   {
     assertFalse(removeRowMenuItem(row).testWhetherToShow(row), "The \"Remove this row\" menu item is shown for " + rowDesc + '.');
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /** Replaces this tab's rows with one, its query type and query chosen through the same change handlers as a user's choices. */
+  private HyperTableRow newWiringRow(QueryType queryType, int queryID)
+  {
+    htFields.clear();
+
+    HyperTableRow row = htFields.newDataRow();
+
+    htFields.selectID(QUERY_TYPE_COL_NDX, row, queryType.getCode());
+    htFields.selectID(QUERY_COL_NDX     , row, queryID);
+
+    assertEquals(queryID, row.getID(QUERY_COL_NDX), "Query " + queryID + " is not offered for " + queryType.getCaption() + '.');
+
+    return row;
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /** The choices the column's dropdown list offers in the row */
+  private List<? extends HyperTableCell> choices(HyperTableRow row, int colNdx) { return htFields.getPopulator(colNdx).populate(row, false); }
+
+  private List<String>     choiceTexts(HyperTableRow row, int colNdx) { return choices(row, colNdx).stream().map(HyperTableCell::getCellText).toList(); }
+  private List<Integer>    choiceIDs  (HyperTableRow row, int colNdx) { return choices(row, colNdx).stream().map(HyperTableCell::getCellID  ).toList(); }
+  private List<RecordType> choiceTypes(HyperTableRow row, int colNdx) { return choices(row, colNdx).stream().map(HyperTableCell::getCellType).toList(); }
+
+  /** Whether the operand column in the row takes only a choice from its list, not free text */
+  private boolean isRestricted(HyperTableRow row, int colNdx) { return ((VariablePopulator) htFields.getPopulator(colNdx)).getRestricted(row); }
+
+  /** The column of the cell being edited, its dropdown list open, or -1 when no cell is being edited */
+  private int editingColNdx() { return nullSwitch(tvFields.getEditingCell(), -1, editingCell -> tvFields.getColumns().indexOf(editingCell.getTableColumn())); }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /** Asserts that the row's operands from the given one on are blank, offer no choices and do not open for editing. */
+  private void assertNoOperands(HyperTableRow row, int firstOpNum, String desc)
+  {
+    Query<?> query = getQuery(row);
+
+    for (int opNum = firstOpNum; opNum <= 3; opNum++)
+    {
+      int colNdx = opNum + QUERY_COL_NDX;
+
+      assertEquals(""       , row.getText(colNdx)     , desc + ": operand " + opNum + " is not blank.");
+      assertEquals(List.of(), choiceTexts(row, colNdx), desc + ": operand " + opNum + " offers choices.");
+
+      if (query != null)
+        assertFalse(queryHasOperand(query, getQueryType(row), opNum, row.getCell(OPERAND_1_COL_NDX), row.getCell(OPERAND_2_COL_NDX)), desc + ": operand " + opNum + " opens for editing.");
+    }
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /** Asserts that the operand offers record types, people and works among them and hubs not. */
+  private void assertOffersRecordTypes(HyperTableRow row, int colNdx, String desc)
+  {
+    List<RecordType> types = choiceTypes(row, colNdx);
+
+    assertTrue(types.containsAll(List.of(hdtPerson, hdtWork)) && (types.contains(hdtHub) == false), desc + " offers the record types " + types + '.');
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /** Asserts that the operand offers records of the given type and no others, the given records among them, besides a blank choice. */
+  private void assertOffersRecords(HyperTableRow row, int colNdx, RecordType type, List<? extends HDT_Record> expected, String desc)
+  {
+    List<HDT_Record> records = choices(row, colNdx).stream().map(cell -> HyperTableCell.<HDT_Record>getRecord(cell)).filter(Objects::nonNull).toList();
+
+    assertTrue(isRestricted(row, colNdx), desc + " takes free text.");
+    assertTrue(records.containsAll(expected), desc + " does not offer " + expected.stream().map(HDT_Record::defaultCellText).toList() + '.');
+    assertTrue(records.stream().allMatch(record -> record.getType() == type), desc + " offers records of other types than " + type + '.');
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /**
+   * Chooses the operand 1 choice with the given ID in a new row, then clears it the way deleting its text
+   * does, and adds to the problems what went wrong: operand 1 should offer what it did before, and
+   * operand 2 should be blank and offer nothing.
+   */
+  private void checkClearingOperand1(QueryType queryType, int queryID, int op1ID, List<String> problems)
+  {
+    HyperTableRow row = newWiringRow(queryType, queryID);
+    String desc = '"' + row.getText(QUERY_COL_NDX) + "\" for " + queryType.getCaption();
+    List<Integer> op1Choices = choiceIDs(row, OPERAND_1_COL_NDX);
+
+    htFields.selectID(OPERAND_1_COL_NDX, row, op1ID);
+    row.setCellValue(OPERAND_1_COL_NDX, "", hdtNone);
+
+    if (choiceIDs(row, OPERAND_1_COL_NDX).equals(op1Choices) == false)
+      problems.add(desc + ": operand 1 offers " + choiceTexts(row, OPERAND_1_COL_NDX).size() + " choices after it was cleared, not the " + op1Choices.size() + " it offered before.");
+
+    if (row.getText(OPERAND_2_COL_NDX).isEmpty() == false)
+      problems.add(desc + ": operand 2 still reads \"" + row.getText(OPERAND_2_COL_NDX) + "\".");
+
+    if (choiceTexts(row, OPERAND_2_COL_NDX).isEmpty() == false)
+      problems.add(desc + ": operand 2 still offers " + choiceTexts(row, OPERAND_2_COL_NDX) + '.');
   }
 
 //---------------------------------------------------------------------------
@@ -1721,10 +2136,10 @@ public final class QueryCtrlr extends QuerySubCtrlr
       TestRow testRow = testRows.get(rowNdx);
       String inRow = " in row " + (rowNdx + 1) + " of the " + tabDesc + '.';
 
-      assertEquals(testRow.queryType.getCode(), row.getID(QUERY_TYPE_COL_NDX), "Wrong query type" + inRow);
-      assertEquals(testRow.queryID            , row.getID(QUERY_COL_NDX)     , "Wrong query" + inRow);
+      assertEquals(testRow.queryType.getCode(), row.getID(QUERY_TYPE_COL_NDX), "Wrong query type"    + inRow);
+      assertEquals(testRow.queryID            , row.getID(QUERY_COL_NDX)     , "Wrong query"         + inRow);
       assertEquals(testRow.op1ID              , row.getID(OPERAND_1_COL_NDX) , "Wrong first operand" + inRow);
-      assertEquals(testRow.operator.favID     , row.getID(OPERAND_2_COL_NDX) , "Wrong operator" + inRow);
+      assertEquals(testRow.operator.favID     , row.getID(OPERAND_2_COL_NDX) , "Wrong operator"      + inRow);
 
       if (testRow.op3ID > 0)
         assertEquals(testRow.op3ID, row.getID(OPERAND_3_COL_NDX), "Wrong record in the third operand" + inRow);

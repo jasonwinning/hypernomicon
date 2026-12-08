@@ -98,7 +98,7 @@ class QueryWhereField extends RecordQuery
   {
     if (getCellID(op1) < 1)
     {
-      vp1.setPopulator(row, Populator.emptyPopulator(cvtOperand));
+      vp2.setPopulator(row, Populator.emptyPopulator(cvtOperand));
       return true;
     }
 
