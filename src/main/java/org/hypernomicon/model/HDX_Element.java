@@ -64,7 +64,7 @@ public class HDX_Element
 
 //---------------------------------------------------------------------------
 
-  private HDX_Element(Tag tag, Iterator<Attribute> attributesIt, RecordState xmlRecord) throws InvalidAttributeException
+  HDX_Element(Tag tag, Iterator<Attribute> attributesIt, RecordState xmlRecord) throws InvalidAttributeException
   {
     this.tag = tag;
 
@@ -127,6 +127,9 @@ public class HDX_Element
 
     if (tag == tagBibDate)
       return new HDX_BibDateElement(startElement.getAttributes(), xmlRecord);
+
+    if (tag == tagAuthor)
+      return HDX_AuthorElement.create(startElement.getAttributes(), xmlRecord, dataVersion);
 
     return new HDX_Element(tag, startElement.getAttributes(), xmlRecord);
   }

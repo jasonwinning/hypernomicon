@@ -62,26 +62,29 @@ public abstract class HDI_OfflineBase extends HDI_Base
 
   static void writePointerTagWithNestedPointers(StringBuilder xml, Tag tag, int objID, String value, Map<Tag, HDI_OfflineBase> map)
   {
-    writePointerTagWithNestedPointers(xml, tag, objID, -1, value, map, false);
+    writePointerTagWithNestedPointers(xml, tag, objID, -1, "", value, map, false);
   }
 
   static void writePointerTagWithNestedPointers(StringBuilder xml, Tag tag, int objID, int ord, String value, Map<Tag, HDI_OfflineBase> map)
   {
-    writePointerTagWithNestedPointers(xml, tag, objID, ord, value, map, false);
+    writePointerTagWithNestedPointers(xml, tag, objID, ord, "", value, map, false);
   }
 
-  protected static void writePointerTagWithNestedPointers(StringBuilder xml, Tag tag, int objID, String value, Map<Tag, HDI_OfflineBase> map, boolean noIDOk)
+  /**
+   * @param attribs Further attributes for the tag, each preceded by a space (see {@link #optionalAttribute}), or ""
+   */
+  protected static void writePointerTagWithNestedPointers(StringBuilder xml, Tag tag, int objID, String attribs, String value, Map<Tag, HDI_OfflineBase> map, boolean noIDOk)
   {
-    writePointerTagWithNestedPointers(xml, tag, objID, -1, value, map, noIDOk);
+    writePointerTagWithNestedPointers(xml, tag, objID, -1, attribs, value, map, noIDOk);
   }
 
-  private static void writePointerTagWithNestedPointers(StringBuilder xml, Tag tag, int objID, int ord, String value, Map<Tag, HDI_OfflineBase> map, boolean noIDOk)
+  private static void writePointerTagWithNestedPointers(StringBuilder xml, Tag tag, int objID, int ord, String attribs, String value, Map<Tag, HDI_OfflineBase> map, boolean noIDOk)
   {
     if ((objID < 1) && (noIDOk == false)) return;
 
     if (map.isEmpty())
     {
-      writePointerTag(xml, tag, objID, hdtNone, ord, value, noIDOk);
+      writePointerTag(xml, tag, objID, hdtNone, ord, attribs, value, noIDOk);
       return;
     }
 
@@ -90,7 +93,7 @@ public abstract class HDI_OfflineBase extends HDI_Base
     if (objID > 0) idStr  = " id="  + QUOTE + objID + QUOTE;
     if (ord > -1)  ordStr = " ord=" + QUOTE + ord   + QUOTE;
 
-    xml.append(HDX_INDENT).append('<').append(tag.name).append(idStr).append(ordStr).append('>')
+    xml.append(HDX_INDENT).append('<').append(tag.name).append(idStr).append(ordStr).append(attribs).append('>')
        .append(xmlContentEscaper.escape(value))
        .append(System.lineSeparator());
 
@@ -109,20 +112,23 @@ public abstract class HDI_OfflineBase extends HDI_Base
 
   protected static void writePointerTag(StringBuilder xml, Tag tag, int objID, RecordType objType, String value)
   {
-    writePointerTag(xml, tag, objID, objType, -1, value, false);
+    writePointerTag(xml, tag, objID, objType, -1, "", value, false);
   }
 
   protected static void writePointerTag(StringBuilder xml, Tag tag, int objID, RecordType objType, int ord, String value)
   {
-    writePointerTag(xml, tag, objID, objType, ord, value, false);
+    writePointerTag(xml, tag, objID, objType, ord, "", value, false);
   }
 
-  protected static void writePointerTag(StringBuilder xml, Tag tag, int objID, RecordType objType, String value, boolean noIDOk)
+  /**
+   * @param attribs Further attributes for the tag, each preceded by a space (see {@link #optionalAttribute}), or ""
+   */
+  protected static void writePointerTag(StringBuilder xml, Tag tag, int objID, RecordType objType, String attribs, String value, boolean noIDOk)
   {
-    writePointerTag(xml, tag, objID, objType, -1, value, noIDOk);
+    writePointerTag(xml, tag, objID, objType, -1, attribs, value, noIDOk);
   }
 
-  private static void writePointerTag(StringBuilder xml, Tag tag, int objID, RecordType objType, int ord, String value, boolean noIDOk)
+  private static void writePointerTag(StringBuilder xml, Tag tag, int objID, RecordType objType, int ord, String attribs, String value, boolean noIDOk)
   {
     if ((objID < 1) && (noIDOk == false)) return;
 
@@ -132,10 +138,21 @@ public abstract class HDI_OfflineBase extends HDI_Base
     if (objType != hdtNone) typeStr = " type=" + QUOTE + Tag.getTypeTagStr(objType) + QUOTE;
     if (ord > -1)           ordStr  = " ord="  + QUOTE + ord                        + QUOTE;
 
-    xml.append(HDX_INDENT).append('<').append(tag.name).append(typeStr).append(idStr).append(ordStr).append('>')
+    xml.append(HDX_INDENT).append('<').append(tag.name).append(typeStr).append(idStr).append(ordStr).append(attribs).append('>')
        .append(xmlContentEscaper.escape(value))
        .append("</").append(tag.name).append('>')
        .append(System.lineSeparator());
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /**
+   * An attribute for a tag, preceded by a space, or "" if the value is empty
+   */
+  protected static String optionalAttribute(String name, String value)
+  {
+    return value.isEmpty() ? "" : (' ' + name + '=' + QUOTE + xmlAttributeEscaper.escape(value) + QUOTE);
   }
 
 //---------------------------------------------------------------------------

@@ -601,10 +601,9 @@ public class ZoteroItem extends BibEntry<ZoteroItem, ZoteroCollection> implement
 
         if (ed1.getStrSafe("creatorType").equals(ed2.getStrSafe("creatorType")) == false) return true;
 
-        // Composed on both sides, as every comparison of an entry's text is (see getFieldText)
+        // PersonName composes both names, as every comparison of an entry's text is composed (see getFieldText)
 
-        if (toNFC(ed1.getStrSafe("firstName")).equals(toNFC(ed2.getStrSafe("firstName"))) == false) return true;
-        if (toNFC(ed1.getStrSafe("lastName" )).equals(toNFC(ed2.getStrSafe("lastName" ))) == false) return true;
+        if (ZoteroAuthors.creatorName(ed1).sameAsWritten(ZoteroAuthors.creatorName(ed2)) == false) return true;
       }
     }
 
@@ -705,8 +704,7 @@ public class ZoteroItem extends BibEntry<ZoteroItem, ZoteroCollection> implement
     {
       JsonObj creatorObj = new JsonObj();
 
-      creatorObj.put("firstName", removeAllParentheticals(author.firstName()));
-      creatorObj.put("lastName", author.lastName());
+      ZoteroAuthors.putCreatorName(creatorObj, author.getName());
       creatorObj.put("creatorType", "bookAuthor");
 
       creatorsArr.add(creatorObj);
@@ -716,8 +714,7 @@ public class ZoteroItem extends BibEntry<ZoteroItem, ZoteroCollection> implement
     {
       JsonObj creatorObj = new JsonObj();
 
-      creatorObj.put("firstName", removeAllParentheticals(editor.firstName()));
-      creatorObj.put("lastName", editor.lastName());
+      ZoteroAuthors.putCreatorName(creatorObj, editor.getName());
       creatorObj.put("creatorType", "editor");
 
       creatorsArr.add(creatorObj);
@@ -933,17 +930,9 @@ public class ZoteroItem extends BibEntry<ZoteroItem, ZoteroCollection> implement
       if (type.isEmpty()) continue;
 
       type = camelToTitle(type);
-      PersonName personName;
-      String firstName = node.getStrSafe("firstName").strip(),
-             lastName  = node.getStrSafe("lastName" ).strip();
+      PersonName personName = ZoteroAuthors.creatorName(node);
 
-      if (strNotNullOrBlank(firstName) || strNotNullOrBlank(lastName))
-        personName = new PersonName(firstName, lastName);
-      else
-      {
-        personName = new PersonName(node.getStrSafe("name"));
-        if (personName.isEmpty()) continue;
-      }
+      if (personName.isEmpty()) continue;
 
       if (foundAny)
         content.append(report.lineSeparator());

@@ -89,17 +89,50 @@ class ZoteroAuthors extends BibAuthors
     return creatorsArr.objStream().map(creatorObj ->
     {
       AuthorType authorType = getAuthorTypeIfShouldSync(creatorObj);
-      if (authorType == null) return null;
 
-      String firstName = creatorObj.getStrSafe("firstName"),
-             lastName  = creatorObj.getStrSafe("lastName");
-
-       return new AuthorStandalone(authorType, strNotNullOrBlank(firstName) || strNotNullOrBlank(lastName) ?
-         new PersonName(firstName, lastName)
-       :
-         new PersonName(creatorObj.getStrSafe("name")));
+      return authorType == null ? null : new AuthorStandalone(authorType, creatorName(creatorObj));
 
     }).filter(Objects::nonNull).map(a -> (Author)a).iterator();
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /**
+   * The name a Zotero creator gives. Zotero keeps a creator's name in two fields, first and last, or
+   * in one field, which it sends as {@code name} and stores as the last name with the first name empty
+   * (as it usually keeps an organization). A name in one field is taken whole, as a last name.
+   */
+  static PersonName creatorName(JsonObj creatorObj)
+  {
+    String firstName = creatorObj.getStrSafe("firstName"),
+           lastName  = creatorObj.getStrSafe("lastName");
+
+    return strNotNullOrBlank(firstName) || strNotNullOrBlank(lastName) ?
+      new PersonName(firstName, lastName)
+    :
+      new PersonName("", creatorObj.getStrSafe("name"));
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /**
+   * Puts a name into a Zotero creator, with every parenthetical removed from the first name: in two
+   * fields, or, for a name without a first name, in one field, as Zotero itself saves a creator that
+   * has no first name.
+   */
+  static void putCreatorName(JsonObj creatorObj, PersonName name)
+  {
+    String firstName = removeAllParentheticals(name.getFirst());
+
+    if (firstName.isEmpty())
+      creatorObj.put("name", name.getLast());
+    else
+    {
+      creatorObj.put("firstName", firstName);
+      creatorObj.put("lastName", name.getLast());
+    }
   }
 
 //---------------------------------------------------------------------------
@@ -153,24 +186,43 @@ class ZoteroAuthors extends BibAuthors
     String creatorTypeStr = getCreatorTypeStr(authorType);
     if (strNullOrBlank(creatorTypeStr)) return nextInsertNdx;
 
-    JsonObj creatorObj = new JsonObj();
-    creatorObj.put("creatorType", creatorTypeStr);
-
-    creatorObj.put("firstName", removeAllParentheticals(bibAuthor.firstName()));
-    creatorObj.put("lastName", bibAuthor.lastName());
-
     // Leave the authors that don't map to a Hypernomicon author type, and editors if
     // ignoreEditors is true, in the same positions as before
 
     while ((nextInsertNdx < creatorsArr.size()) && (getAuthorTypeIfShouldSync(creatorsArr.getObj(nextInsertNdx)) == null))
       nextInsertNdx++;
 
+    PersonName name = new PersonName(removeAllParentheticals(bibAuthor.firstName()), bibAuthor.lastName());
+
     if (nextInsertNdx < creatorsArr.size())
-      creatorsArr.set(nextInsertNdx, creatorObj);
+    {
+      JsonObj creatorObj = creatorsArr.getObj(nextInsertNdx);
+
+      // A creator in this position with this name keeps its own object, so that a name Zotero keeps
+      // in one field stays in one field, and one it keeps in two stays in two
+
+      if (creatorName(creatorObj).sameAsWritten(name))
+        creatorObj.put("creatorType", creatorTypeStr);
+      else
+        creatorsArr.set(nextInsertNdx, newCreatorObj(creatorTypeStr, name));
+    }
     else
-      creatorsArr.add(creatorObj);
+      creatorsArr.add(newCreatorObj(creatorTypeStr, name));
 
     return nextInsertNdx + 1;
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  private static JsonObj newCreatorObj(String creatorTypeStr, PersonName name)
+  {
+    JsonObj creatorObj = new JsonObj();
+
+    creatorObj.put("creatorType", creatorTypeStr);
+    putCreatorName(creatorObj, name);
+
+    return creatorObj;
   }
 
 //---------------------------------------------------------------------------

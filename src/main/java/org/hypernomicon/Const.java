@@ -38,7 +38,7 @@ public final class Const
   /**
    * Change this and the version in pom.xml to set the application version
    */
-  public static final VersionNumber appVersion = new VersionNumber(1, 37, 1);  // 1.37.1
+  public static final VersionNumber appVersion = new VersionNumber(1, 38);  // 1.38
 
   /**
    * This is the minimum version that the application version (or higher) is able to load
@@ -66,7 +66,8 @@ public final class Const
     Map.entry(new VersionNumber(1, 29   ), new VersionNumber(1, 8 )),
     Map.entry(new VersionNumber(1, 31, 1), new VersionNumber(1, 9 )),
     Map.entry(new VersionNumber(1, 32, 1), new VersionNumber(1, 10)),
-    Map.entry(appVersion                 , new VersionNumber(1, 11))
+    Map.entry(new VersionNumber(1, 37, 1), new VersionNumber(1, 11)),
+    Map.entry(appVersion                 , new VersionNumber(1, 12))
   );
 
   /**

@@ -679,9 +679,9 @@ public class FolderTreeWatcher
         {
           if (bannerPrinted == false)
           {
-            System.out.println("---------------------------");
-            System.out.println("New event list");
-            System.out.println("---------------------------");
+            System.out.println("-----------------------------------");
+            System.out.println("Folder watcher: new batch of events");
+            System.out.println("-----------------------------------");
             bannerPrinted = true;
           }
 
