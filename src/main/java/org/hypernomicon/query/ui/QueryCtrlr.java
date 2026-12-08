@@ -58,8 +58,7 @@ import org.hypernomicon.query.sources.*;
 import org.hypernomicon.testTools.FXTestSequencer;
 import org.hypernomicon.view.HyperFavorites.QueryFavorite;
 import org.hypernomicon.view.HyperFavorites.QueryRow;
-import org.hypernomicon.view.cellValues.GenericNonRecordHTC;
-import org.hypernomicon.view.cellValues.HyperTableCell;
+import org.hypernomicon.view.cellValues.*;
 import org.hypernomicon.view.mainText.MainTextWrapper;
 import org.hypernomicon.view.populators.*;
 import org.hypernomicon.view.populators.QueryPopulator.QueryCell;
@@ -1240,8 +1239,9 @@ public final class QueryCtrlr extends QuerySubCtrlr
 
   /**
    * Runs an automated test sequence covering the Queries tab: query favorites reopened in a new query tab,
-   * in the same session and after the database is saved, closed and opened again, and the row numbers a
-   * custom expression refers to after a row is removed. Invoked from the Test Console with the transient
+   * in the same session and after the database is saved, closed and opened again, the row numbers a
+   * custom expression refers to after a row is removed, and searches for mentions while the mentions index
+   * is rebuilding. Invoked from the Test Console with the transient
    * test database loaded. At the end the test deletes its records and its favorite, and if it saved the
    * database on the way, saves it again.
    * <p>
@@ -1265,6 +1265,10 @@ public final class QueryCtrlr extends QuerySubCtrlr
    * that row cannot be removed, and Report must be offered as its query type again; a report row cannot be
    * removed either. The table's columns must not be sortable, since sorting would reorder the rows without
    * renumbering them.
+   * <p>
+   * Then a search for descriptions mentioning a record, started the way the main window's command starts
+   * it while the mentions index is rebuilding, must wait for the rebuild and find the mention. Cancelling
+   * that wait must stop the search but not the rebuild, so a later search still finds the mention.
    */
   public static void runTests()
   {
@@ -1274,7 +1278,7 @@ public final class QueryCtrlr extends QuerySubCtrlr
       return;
     }
 
-    String workPrefix = "Query favorite test", reloadedFavName = "Query favorite reload test", reloadedFavLogic = "(1 or 2) or 3";
+    String workPrefix = "Query favorite test", reloadedFavName = "Query favorite reload test", reloadedFavLogic = "(1 or 2) or 3", deltaSearchKey = "Querytestdeltakey";
 
     if ((findFavorite(reloadedFavName) != null) || db.works.stream().anyMatch(work -> work.name().startsWith(workPrefix)))
     {
@@ -1324,7 +1328,7 @@ public final class QueryCtrlr extends QuerySubCtrlr
     // and whether the test has saved the database
 
     QueryCtrlr[] savedFromTab = new QueryCtrlr[1], reopenedTab = new QueryCtrlr[1], reloadSourceTab = new QueryCtrlr[1], reloadedTab = new QueryCtrlr[1],
-                 numberedTab = new QueryCtrlr[1];
+                 numberedTab = new QueryCtrlr[1], mentionsTab = new QueryCtrlr[1];
     QueryFavorite[] sessionFav = new QueryFavorite[1];
     List<String> savedFavCells = new ArrayList<>();
     boolean[] savedToDisk = { false };
@@ -1333,7 +1337,7 @@ public final class QueryCtrlr extends QuerySubCtrlr
 
     seq.setFinalizer(() -> runDelayedInFXThread(1, 200, () ->
     {
-      for (QueryCtrlr ctrlr : Arrays.asList(numberedTab[0], reloadedTab[0], reloadSourceTab[0], reopenedTab[0], savedFromTab[0]))
+      for (QueryCtrlr ctrlr : Arrays.asList(mentionsTab[0], numberedTab[0], reloadedTab[0], reloadSourceTab[0], reopenedTab[0], savedFromTab[0]))
       {
         if ((ctrlr == null) || (ctrlr.tabPane.getTabs().contains(ctrlr.getTab()) == false)) continue;
 
@@ -1571,6 +1575,51 @@ public final class QueryCtrlr extends QuerySubCtrlr
         ctrlr.assertRemoveRowHidden(onlyRow, "a report row");
       })
 
+      // Mention queries while the mentions index is rebuilding: the alpha work's description mentions the
+      // delta work by its search key
+
+      .thenRunAfterDelay(() ->
+      {
+        HDT_Work delta = db.works.getByID(deltaID);
+
+        assertDoesNotThrow(() -> delta.setSearchKey(deltaSearchKey, false));
+        db.works.getByID(alphaID).getMainText().setHtml("A reply to " + deltaSearchKey);
+      })
+
+      // Search for descriptions mentioning the delta work the way the main window's command does, starting
+      // a rebuild of the index first. The search must wait for the rebuild, and find the alpha work.
+
+      .thenRunAfterDelay(() ->
+      {
+        db.rebuildMentions();
+        assertTrue(db.reindexingMentioners(), "The mentions index was not rebuilding when the search started.");
+
+        assertTrue(ui.showSearch(true, qtAllRecords, QUERY_LINKING_TO_RECORD, null, new GenericNonRecordHTC("", hdtWork), new RecordHTC(db.works.getByID(deltaID), ""), "Mentions test"),
+                   "The search for descriptions mentioning the delta work did not run.");
+
+        mentionsTab[0] = ui.queryHyperTab().curQueryCtrlr();
+
+        assertFound(mentionsTab[0], "The search started during a rebuild", db.works.getByID(alphaID));
+      })
+
+      // Cancel the wait during another rebuild: the search does not run, and the rebuild goes on. A cancel
+      // that stopped the rebuild would leave the index incomplete, with nothing left to finish it.
+
+      .thenRunAfterDelay(() ->
+      {
+        db.rebuildMentions();
+        assertTrue(db.reindexingMentioners(), "The mentions index was not rebuilding when the search started.");
+
+        PopupRobot.setCancelNextProgressDialog(true);
+
+        assertFalse(mentionsTab[0].btnExecuteClick(false), "The search ran although the wait for the mentions index was cancelled.");
+        assertTrue(db.reindexingMentioners(), "Cancelling the wait for the mentions index stopped its rebuild.");
+      })
+
+      // The next search waits for that rebuild if it is still going, and finds the alpha work
+
+      .thenRunAfterDelay(() -> assertRunFinds(mentionsTab[0], "The search after the rebuild finished", db.works.getByID(alphaID)))
+
       .thenExpectLackOfPopupAfterDelay()
 
       .start();
@@ -1698,6 +1747,15 @@ public final class QueryCtrlr extends QuerySubCtrlr
   {
     assertTrue(ctrlr.btnExecuteClick(false), queryDesc + " did not run.");
 
+    assertFound(ctrlr, queryDesc, expected);
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /** Asserts that the tab's results are exactly the expected records. */
+  private static void assertFound(QueryCtrlr ctrlr, String queryDesc, HDT_Record... expected)
+  {
     Set<HDT_Record> found = new HashSet<>();
 
     ctrlr.results().forEach(resultRow -> found.add(resultRow.getRecord()));

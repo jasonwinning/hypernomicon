@@ -17,23 +17,19 @@
 
 package org.hypernomicon.query.reports;
 
-import static org.hypernomicon.model.HyperDB.db;
+import static org.hypernomicon.model.HyperDB.*;
 import static org.hypernomicon.model.records.RecordType.*;
 import static org.hypernomicon.util.Util.*;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.util.*;
 
 import org.hypernomicon.HyperTask;
 import org.hypernomicon.model.records.*;
 import org.hypernomicon.model.unities.HDT_Hub;
-import org.hypernomicon.view.cellValues.HyperTableCell;
-import org.hypernomicon.view.cellValues.RecordHTC;
+import org.hypernomicon.model.unities.HDT_RecordWithMainText;
+import org.hypernomicon.view.cellValues.*;
 import org.hypernomicon.view.wrappers.HyperTable;
 import org.hypernomicon.view.wrappers.HyperTableRow;
-
-import com.google.common.collect.LinkedHashMultimap;
-import com.google.common.collect.SetMultimap;
 
 import javafx.collections.FXCollections;
 import javafx.scene.control.TableView;
@@ -46,7 +42,10 @@ public class DanglingLabelsReportEngine extends ReportEngine
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
-  private final SetMultimap<HDT_WorkLabel, HDT_WorkLabel> matches = LinkedHashMultimap.create();
+  private record LabelPair(HDT_WorkLabel parent, HDT_WorkLabel child) { }
+
+  /** For each pair of labels found, the parent and child records united with them, described as the second column shows them */
+  private final Map<LabelPair, List<String>> pairToUnitedRecords = new LinkedHashMap<>();
   private final List<HyperTableRow> rows = new ArrayList<>();
   private HyperTable ht;
 
@@ -54,13 +53,15 @@ public class DanglingLabelsReportEngine extends ReportEngine
 
   @Override public List<HyperTableRow> getRows()     { return rows; }
 
+  private static String typeAndName(HDT_Record record) { return getTypeName(record.getType()).toLowerCase() + ": \"" + record.name() + '"'; }
+
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
   @Override public void generate(HyperTask task, HyperTableCell op1, HyperTableCell op2, HyperTableCell op3)
   {
     rows.clear();
-    matches.clear();
+    pairToUnitedRecords.clear();
 
     if (db.isOffline()) return;
 
@@ -70,57 +71,50 @@ public class DanglingLabelsReportEngine extends ReportEngine
         continue;
 
       HDT_Hub childHub = childLabel.getHub();
-      HDT_Debate childDebate = childHub.getDebate();
 
-      if (childDebate != null)
+      nullSwitch(childHub.getDebate(), childDebate ->
       {
-        for (HDT_Debate parentDebate : childDebate.largerDebates)
-        {
-          HDT_WorkLabel parentLabel = nullSwitch(parentDebate.getHub(), null, HDT_Hub::getLabel);
-          if ((parentLabel != null) && (parentLabel.subLabels.contains(childLabel) == false))
-            addMatch(parentLabel, childLabel);
-        }
+        addMatches(childDebate, childDebate.largerDebates  , childLabel);
+        addMatches(childDebate, childDebate.largerPositions, childLabel);
+      });
 
-        for (HDT_Position parentPos : childDebate.largerPositions)
-        {
-          HDT_WorkLabel parentLabel = nullSwitch(parentPos.getHub(), null, HDT_Hub::getLabel);
-          if ((parentLabel != null) && (parentLabel.subLabels.contains(childLabel) == false))
-            addMatch(parentLabel, childLabel);
-        }
-      }
-
-      HDT_Position childPos = childHub.getPosition();
-      if (childPos != null)
+      nullSwitch(childHub.getPosition(), childPos ->
       {
-        for (HDT_Debate parentDebate : childPos.largerDebates)
-        {
-          HDT_WorkLabel parentLabel = nullSwitch(parentDebate.getHub(), null, HDT_Hub::getLabel);
-          if ((parentLabel != null) && (parentLabel.subLabels.contains(childLabel) == false))
-            addMatch(parentLabel, childLabel);
-        }
+        addMatches(childPos, childPos.largerDebates  , childLabel);
+        addMatches(childPos, childPos.largerPositions, childLabel);
+      });
 
-        for (HDT_Position parentPos : childPos.largerPositions)
-        {
-          HDT_WorkLabel parentLabel = nullSwitch(parentPos.getHub(), null, HDT_Hub::getLabel);
-          if ((parentLabel != null) && (parentLabel.subLabels.contains(childLabel) == false))
-            addMatch(parentLabel, childLabel);
-        }
-      }
+      nullSwitch(childHub.getNote   (), childNote    -> addMatches(childNote   , childNote   .parentNotes   , childLabel));
+      nullSwitch(childHub.getConcept(), childConcept -> addMatches(childConcept, childConcept.parentConcepts, childLabel));
     }
+
+    pairToUnitedRecords.forEach((pair, unitedRecords) ->
+    {
+      HyperTableCell labelsCell  = new RecordHTC(pair.parent, "Parent: \"" + pair.parent.name() + "\" Child: \"" + pair.child.name() + '"'),
+                     recordsCell = new GenericNonRecordHTC(String.join("; ", unitedRecords), hdtNone);
+
+      rows.add(new HyperTableRow(FXCollections.observableArrayList(labelsCell, recordsCell), ht));
+    });
   }
 
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
-  private void addMatch(HDT_WorkLabel parentLabel, HDT_WorkLabel childLabel)
+  /**
+   * Records a match for each of the child record's parents whose label does not have the child label
+   * anywhere under it, naming the parent and child records. A pair of labels found through more than one
+   * pair of records gets one row, naming each pair of records.
+   */
+  private void addMatches(HDT_RecordWithMainText child, List<? extends HDT_RecordWithMainText> parents, HDT_WorkLabel childLabel)
   {
-    if (matches.containsEntry(parentLabel, childLabel))
-      return;
+    for (HDT_RecordWithMainText parent : parents)
+    {
+      HDT_WorkLabel parentLabel = nullSwitch(parent.getHub(), null, HDT_Hub::getLabel);
 
-    matches.put(parentLabel, childLabel);
-
-    HyperTableCell cell = new RecordHTC(parentLabel, "Parent: \"" + parentLabel.name() + "\" Child: \"" + childLabel.name() + '"');
-    rows.add(new HyperTableRow(FXCollections.observableArrayList(cell), ht));
+      if ((parentLabel != null) && (childLabel.isUnder(parentLabel) == false))
+        pairToUnitedRecords.computeIfAbsent(new LabelPair(parentLabel, childLabel), _ -> new ArrayList<>())
+                           .add("Parent " + typeAndName(parent) + " Child " + typeAndName(child));
+    }
   }
 
 //---------------------------------------------------------------------------
@@ -131,10 +125,12 @@ public class DanglingLabelsReportEngine extends ReportEngine
     this.tv = tv;
 
     addCol("Parent and child label", 600);
+    addCol("United records"        , 600);
 
     ht = new HyperTable(tv, 0, false, "");
 
     ht.addLabelCol(hdtWorkLabel);
+    ht.addLabelCol(hdtNone);
 
     return ht;
   }

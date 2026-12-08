@@ -19,8 +19,7 @@ package org.hypernomicon.model.records;
 
 import static org.hypernomicon.model.relations.RelationSet.RelationType.*;
 
-import java.util.List;
-import java.util.Objects;
+import java.util.*;
 import java.util.stream.Stream;
 
 import org.hypernomicon.model.DatasetAccessor;
@@ -100,6 +99,34 @@ public class HDT_WorkLabel extends HDT_RecordWithMainText
     String parentText = parent.extendedText(includeRoot);
 
     return parentText.isEmpty() ? name() : (parentText + " / " + name());
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /**
+   * Whether this label is anywhere under the given label: its sublabel, a sublabel of one of its
+   * sublabels, and so on, through any of this label's parents. A label reached by more than one path
+   * is followed once.
+   * @param ancestor the label to look for above this one
+   * @return true if the given label is above this one
+   */
+  public boolean isUnder(HDT_WorkLabel ancestor)
+  {
+    Set<HDT_WorkLabel> visited = new HashSet<>();
+    Deque<HDT_WorkLabel> toVisit = new ArrayDeque<>(parentLabels);
+
+    while (toVisit.isEmpty() == false)
+    {
+      HDT_WorkLabel label = toVisit.poll();
+
+      if (label == ancestor) return true;
+
+      if (visited.add(label))
+        toVisit.addAll(label.parentLabels);
+    }
+
+    return false;
   }
 
 //---------------------------------------------------------------------------
