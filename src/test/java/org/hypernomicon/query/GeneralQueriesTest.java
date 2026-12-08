@@ -88,17 +88,36 @@ class GeneralQueriesTest
     xyzzy.setName("Xyzzy notes");
 
     HDT_Debate delta         = db.createNewBlankRecord(hdtDebate),
-               quillfeathers = db.createNewBlankRecord(hdtDebate);
+               quillfeathers = db.createNewBlankRecord(hdtDebate),
+               echo          = db.createNewBlankRecord(hdtDebate);
 
     delta        .setName("Delta debate");
     quillfeathers.setName("Quillfeather debate");
+    echo         .setName("Echo debate");
+    echo         .setSearchKey("Echokey", false);
+
+    // A term with two concepts in the General glossary, the second under a sense of its own
+
+    HDT_Term novalith = HDT_Term.create(db.glossaries.getByID(1));
+    novalith.setName("Novalith");
+    novalith.setSearchKey("Novalith", false);
+
+    HDT_Concept novalithFirst  = novalith.concepts.getFirst(),
+                novalithSecond = db.createNewBlankRecord(hdtConcept);
+
+    novalith.concepts.add(novalithSecond);
+    novalithSecond.glossary.set(db.glossaries.getByID(1));
+    novalithSecond.sense.set(db.createNewBlankRecord(hdtConceptSense));
 
     // Alpha's description mentions Lima and shows the Golf file; Charlie's mentions Alpha and shows a file
-    // that does not exist; the Delta debate's mentions Bravo
+    // that does not exist; the Delta debate's mentions Bravo; the Echo debate's mentions the Novalith term
+    // and names the Echo debate itself; the first Novalith concept's definition names its own term
 
-    alpha  .getMainText().setHtml("kilo; see Quillfeather &lt;misc-file id=\"" + golf.getID() + "\"&gt;");
-    charlie.getMainText().setHtml("on Alphakey &lt;misc-file id=\"9999\"&gt;");
-    delta  .getMainText().setHtml("about Bravokey");
+    alpha        .getMainText().setHtml("kilo; see Quillfeather &lt;misc-file id=\"" + golf.getID() + "\"&gt;");
+    charlie      .getMainText().setHtml("on Alphakey &lt;misc-file id=\"9999\"&gt;");
+    delta        .getMainText().setHtml("about Bravokey");
+    echo         .getMainText().setHtml("on Novalith; see Echokey");
+    novalithFirst.getMainText().setHtml("Novalith is a placeholder word.");
 
     // Names
 
@@ -135,6 +154,16 @@ class GeneralQueriesTest
     addCase("Any records with any text that would link to Alpha or its child works", row(qtAllRecords, QUERY_MATCHING_WORK_OR_SUBWORKS, recordCell(alpha)), Set.of(charlie, delta));
     addCase("Any records that are mentioned by Alpha"              , recordRow(qtAllRecords, QUERY_MENTIONED_BY     , alpha), Set.of(lima, golf));
     addCase("Any records that are mentioned by the Delta debate"   , recordRow(qtAllRecords, QUERY_MENTIONED_BY     , delta), Set.of(bravo));
+
+    // A link through a term's key is a link to the term and to each of its concepts. A text naming
+    // its own record, or a concept's definition naming its own term, is not a mention.
+
+    addCase("Any records with description linking to the Novalith term"          , recordRow(qtAllRecords, QUERY_LINKING_TO_RECORD, novalith      ), Set.of(echo));
+    addCase("Any records with description linking to the first Novalith concept" , recordRow(qtAllRecords, QUERY_LINKING_TO_RECORD, novalithFirst ), Set.of(echo));
+    addCase("Any records with description linking to the second Novalith concept", recordRow(qtAllRecords, QUERY_LINKING_TO_RECORD, novalithSecond), Set.of(echo));
+    addCase("Any records with description linking to the Echo debate"            , recordRow(qtAllRecords, QUERY_LINKING_TO_RECORD, echo          ), Set.of());
+    addCase("Any records that are mentioned by the Echo debate"                  , recordRow(qtAllRecords, QUERY_MENTIONED_BY     , echo          ), Set.of(novalith, novalithFirst, novalithSecond));
+    addCase("Any records that are mentioned by the first Novalith concept"       , recordRow(qtAllRecords, QUERY_MENTIONED_BY     , novalithFirst ), Set.of());
 
     // A search key's links
 

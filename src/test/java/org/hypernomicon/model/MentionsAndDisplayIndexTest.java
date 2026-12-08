@@ -112,6 +112,19 @@ class MentionsAndDisplayIndexTest
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
+  /** Gives the term a further concept in the General glossary, under a sense of its own. */
+  private static HDT_Concept addConceptWithSense(HDT_Term term)
+  {
+    HDT_Concept concept = db.createNewBlankRecord(hdtConcept);
+    term.concepts.add(concept);
+    concept.glossary.set(db.glossaries.getByID(1));
+    concept.sense.set(db.createNewBlankRecord(hdtConceptSense));
+    return concept;
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
   @Test
   void testFirstMentionsSecond()
   {
@@ -214,7 +227,7 @@ class MentionsAndDisplayIndexTest
 
       assertTrue(firstMentionsSecond(person, term, false));
 
-      assertFalse(firstMentionsSecond(person, concept, false), "A concept's mentioners should not automatically include mentioners of its term");
+      assertTrue(firstMentionsSecond(person, concept, false), "A link through the term's key counts as a link to each of its concepts");
     }
     finally
     {
@@ -496,6 +509,171 @@ class MentionsAndDisplayIndexTest
     }
     finally
     {
+      db.deleteRecord(note);
+      db.deleteRecord(term);
+    }
+  }
+
+//---------------------------------------------------------------------------
+
+  @Test
+  void aLinkThroughTheTermsKeyIsALinkToEveryConcept()
+  {
+    HDT_Term term = HDT_Term.create(db.glossaries.getByID(1));
+    HDT_Concept first  = term.concepts.getFirst(),
+                second = addConceptWithSense(term);
+    HDT_Note note = db.createNewBlankRecord(hdtNote);
+
+    try
+    {
+      assertDoesNotThrow(() -> term.setSearchKey("zorvane", true));
+
+      note.getMainText().setHtml("A note on zorvane.");
+
+      assertTrue(firstMentionsSecond(note, term  , true ), "The note links to the term through the term's key");
+      assertTrue(firstMentionsSecond(note, first , true ), "The term's key names the word, so the link counts for each of its concepts");
+      assertTrue(firstMentionsSecond(note, second, true ), "The term's key names the word, so the link counts for each of its concepts");
+      assertTrue(firstMentionsSecond(note, second, false), "and in any text as well as in the description");
+    }
+    finally
+    {
+      db.deleteRecord(note);
+      db.deleteRecord(term);
+    }
+  }
+
+//---------------------------------------------------------------------------
+
+  @Test
+  void aConceptsOwnKeyIsALinkToThatConceptAlone()
+  {
+    HDT_Term term = HDT_Term.create(db.glossaries.getByID(1));
+    HDT_Concept first  = term.concepts.getFirst(),
+                second = addConceptWithSense(term);
+    HDT_Note note = db.createNewBlankRecord(hdtNote);
+
+    try
+    {
+      assertDoesNotThrow(() -> term  .setSearchKey("zorvane" , true));
+      assertDoesNotThrow(() -> second.setSearchKey("quelmish", true));
+
+      note.getMainText().setHtml("A note on quelmish.");
+
+      assertTrue (firstMentionsSecond(note, second, true), "The note links to the second concept through that concept's own key");
+      assertTrue (firstMentionsSecond(note, term  , true), "A link to a concept counts as a link to its term");
+      assertFalse(firstMentionsSecond(note, first , true), "but not as a link to the term's other concepts");
+    }
+    finally
+    {
+      db.deleteRecord(note);
+      db.deleteRecord(term);
+    }
+  }
+
+//---------------------------------------------------------------------------
+
+  @Test
+  void aDefinitionNamingItsOwnTermIsNotAMention()
+  {
+    HDT_Term term = HDT_Term.create(db.glossaries.getByID(1));
+    HDT_Concept concept = term.concepts.getFirst(),
+                sibling = addConceptWithSense(term);
+
+    try
+    {
+      assertDoesNotThrow(() -> term   .setSearchKey("zorvane" , true));
+      assertDoesNotThrow(() -> sibling.setSearchKey("quelmish", true));
+
+      concept.getMainText().setHtml("Zorvane is a placeholder word.");
+
+      assertFalse(firstMentionsSecond(concept, term   , true ), "A definition that names its own term does not mention the term");
+      assertFalse(firstMentionsSecond(concept, term   , false), "in the description or anywhere else");
+      assertFalse(firstMentionsSecond(concept, concept, true ), "nor its own concept");
+      assertFalse(firstMentionsSecond(concept, concept, false), "nor its own concept");
+      assertFalse(firstMentionsSecond(concept, sibling, true ), "nor the term's other concepts");
+
+      concept.getMainText().setHtml("Zorvane is not quelmish.");
+
+      assertTrue (firstMentionsSecond(concept, sibling, true), "A definition that names a sibling through the sibling's own key mentions the sibling");
+      assertFalse(firstMentionsSecond(concept, term   , true), "but is still not a mention of its own term");
+    }
+    finally
+    {
+      db.deleteRecord(term);
+    }
+  }
+
+//---------------------------------------------------------------------------
+
+  @Test
+  void aDescriptionNamingItsOwnRecordIsNotAMention()
+  {
+    HDT_Debate debate = db.createNewBlankRecord(hdtDebate);
+
+    try
+    {
+      assertDoesNotThrow(() -> debate.setSearchKey("zorvane", true));
+
+      debate.getMainText().setHtml("The zorvane debate.");
+
+      assertFalse(firstMentionsSecond(debate, debate, true ), "A description that names its own record does not mention it");
+      assertFalse(firstMentionsSecond(debate, debate, false), "in the description or anywhere else");
+    }
+    finally
+    {
+      db.deleteRecord(debate);
+    }
+  }
+
+//---------------------------------------------------------------------------
+
+  @Test
+  void aPersonNamingItsOwnInvestigationIsNotItsOwnMentioner()
+  {
+    HDT_Person person = db.createNewBlankRecord(hdtPerson);
+    HDT_Investigation inv = db.createNewBlankRecord(hdtInvestigation);
+    inv.person.set(person);
+
+    try
+    {
+      assertDoesNotThrow(() -> inv.setSearchKey("zorvane", true));
+
+      person.getMainText().setHtml("Works on zorvane.");
+
+      assertTrue (firstMentionsSecond(person, inv   , true), "The person's description links to its investigation");
+      assertFalse(firstMentionsSecond(person, person, true), "but a person's mentioners, which include its investigations', do not include the person");
+    }
+    finally
+    {
+      db.deleteRecord(inv);
+      db.deleteRecord(person);
+    }
+  }
+
+//---------------------------------------------------------------------------
+
+  @Test
+  void unitedRecordsAreNotMentionersOfEachOther()
+  {
+    HDT_Term term = HDT_Term.create(db.glossaries.getByID(1));
+    HDT_Concept concept = term.concepts.getFirst();
+    HDT_Note note = db.createNewBlankRecord(hdtNote);
+
+    try
+    {
+      assertDoesNotThrow(() -> term.setSearchKey("zorvane" , true));
+      assertDoesNotThrow(() -> note.setSearchKey("quelmish", true));
+      assertDoesNotThrow(() -> HDT_Hub.uniteRecords(concept, note, "Zorvane, or quelmish."));
+
+      assertFalse(firstMentionsSecond(concept, note   , true), "United records share one text, so neither mentions the other");
+      assertFalse(firstMentionsSecond(note   , concept, true), "United records share one text, so neither mentions the other");
+      assertFalse(firstMentionsSecond(note   , term   , true), "A record united with a concept does not mention the concept's term");
+    }
+    finally
+    {
+      if (note.hasHub())
+        note.getHub().disuniteRecord(hdtNote);
+
       db.deleteRecord(note);
       db.deleteRecord(term);
     }

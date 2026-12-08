@@ -226,6 +226,8 @@ class MentionsIndex
 
   private void addMentionEverywhere(HDT_Record mentioned, HDT_Record mentioner)
   {
+    if (isSelfLink(mentioned, mentioner)) return;
+
     mentionedAnywhereToMentioners.addForward(mentioned, mentioner);
     mentionedInDescToMentioners  .addForward(mentioned, mentioner);
   }
@@ -235,17 +237,35 @@ class MentionsIndex
 
   private void reindexStringItemMentioner(HDT_Record mentioned, HDT_Record mentioner)
   {
-    // A record should not be considered as "mentioning" itself, and a term should not
-    // be considered as "mentioning" its concepts or vice versa. This happens because
-    // getAllStrings for concepts includes the term's search key.
-
-    if ((mentioner == mentioned) ||
-        ((mentioner.getType() == hdtTerm   ) && ((HDT_Term    ) mentioner).concepts.contains(mentioned)) ||
-        ((mentioner.getType() == hdtConcept) && (((HDT_Concept) mentioner).term.get() == mentioned)))
-      return;
+    if (isSelfLink(mentioned, mentioner)) return;
 
     mentionedAnywhereToMentioners.addForward(mentioned, mentioner);
   }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /**
+   * Whether a link from the mentioner's text to the mentioned record is the text naming its own
+   * record, which is not a mention. The text's own records are the mentioner, the records united
+   * with it and their hub (united records share one text), and the term of any concept among them
+   * (a concept's definition and strings name its term, and a link to a term is a link to each of
+   * its concepts). A term's own records include its concepts, since its strings name them.
+   */
+  private static boolean isSelfLink(HDT_Record mentioned, HDT_Record mentioner)
+  {
+    if ((mentioner.getType() == hdtTerm) && ((HDT_Term) mentioner).concepts.contains(mentioned))
+      return true;
+
+    HDT_Hub hub = mentioner.isUnitable() ? ((HDT_RecordWithMainText) mentioner).getHub() : null;
+
+    if (hub == null)
+      return (mentioned == mentioner) || isTermOfConcept(mentioned, mentioner);
+
+    return (mentioned == hub) || hub.getSpokes().anyMatch(spoke -> (mentioned == spoke) || isTermOfConcept(mentioned, spoke));
+  }
+
+  private static boolean isTermOfConcept(HDT_Record term, HDT_Record concept) { return (concept.getType() == hdtConcept) && (((HDT_Concept) concept).term.get() == term); }
 
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
@@ -390,6 +410,12 @@ class MentionsIndex
 
       case hdtTerm    -> Stream.concat(mentioners, ((HDT_Term)target).concepts.stream().flatMap(map::getForwardStream));
 
+      // A concept's mentioners include its term's: a link through the term's own key names the word,
+      // not one of its meanings, so it counts as a link to every concept of the term (a concept's own
+      // key links to that concept alone).
+
+      case hdtConcept -> Stream.concat(mentioners, nullSwitch(((HDT_Concept)target).term.get(), Stream.<HDT_Record>empty(), map::getForwardStream));
+
       // Include mentioners of investigations as mentioners of the corresponding person
 
       case hdtPerson  -> Stream.concat(mentioners, ((HDT_Person)target).investigations.stream().flatMap(map::getForwardStream));
@@ -397,7 +423,11 @@ class MentionsIndex
       default -> mentioners;
     };
 
-    return mentioners.collect(Collectors.toSet());
+    // The index holds no self-links, but the unions above can bring one back: a person whose
+    // description names one of its investigations, or a concept whose definition names a sibling
+    // through the sibling's own key (a link to a concept is a link to its term).
+
+    return mentioners.filter(mentioner -> isSelfLink(target, mentioner) == false).collect(Collectors.toSet());
   }
 
 //---------------------------------------------------------------------------
