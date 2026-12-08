@@ -30,6 +30,7 @@ import static org.hypernomicon.util.UIUtil.*;
 import static org.hypernomicon.util.Util.*;
 import static org.hypernomicon.view.cellValues.HyperTableCell.*;
 import static org.hypernomicon.view.populators.Populator.CellValueType.*;
+import static org.hypernomicon.view.tabs.HyperTab.TabEnum.*;
 import static org.hypernomicon.view.wrappers.HyperTableColumn.HyperCtrlType.*;
 
 import java.io.IOException;
@@ -58,6 +59,7 @@ import org.hypernomicon.query.sources.*;
 import org.hypernomicon.testTools.FXTestSequencer;
 import org.hypernomicon.view.HyperFavorites.QueryFavorite;
 import org.hypernomicon.view.HyperFavorites.QueryRow;
+import org.hypernomicon.view.MainCtrlr.OmniSearchMode;
 import org.hypernomicon.view.cellValues.*;
 import org.hypernomicon.view.mainText.MainTextCtrlr;
 import org.hypernomicon.view.mainText.MainTextWrapper;
@@ -1273,10 +1275,16 @@ public final class QueryCtrlr extends QuerySubCtrlr
    * it while the mentions index is rebuilding, must wait for the rebuild and find the mention. Cancelling
    * that wait must stop the search but not the rebuild, so a later search still finds the mention.
    * <p>
-   * Last, rows of each shape of query are set up one at a time, each cell chosen through the change
+   * Then rows of each shape of query are set up one at a time, each cell chosen through the change
    * handlers: what each operand offers, which operator is preselected, which operands are cleared when an
    * earlier one changes, and which queries and operands are kept when the query type changes. Choosing an
    * operand's value must open the next operand's dropdown list, and clearing the value must open none.
+   * <p>
+   * Last, the main window's search commands are started the way the user starts them: Enter in the search
+   * box for all records in each of its modes, the search button's two find commands with the box for all
+   * records and with the box for works, and the Mentions button. Each must open a query tab with the right
+   * row and results; a search for works by name that finds one work must go to it, and one that finds none
+   * must close its tab, go back and say so, as the Mentions button must on a record nothing mentions.
    */
   public static void runTests()
   {
@@ -1286,9 +1294,11 @@ public final class QueryCtrlr extends QuerySubCtrlr
       return;
     }
 
-    String workPrefix = "Query favorite test", reloadedFavName = "Query favorite reload test", reloadedFavLogic = "(1 or 2) or 3", deltaSearchKey = "Querytestdeltakey";
+    String workPrefix = "Query favorite test", reloadedFavName = "Query favorite reload test", reloadedFavLogic = "(1 or 2) or 3", deltaSearchKey = "Querytestdeltakey",
+           personLastName = "Favorite test", entryToken = "Querytestentrytoken";
 
-    if ((findFavorite(reloadedFavName) != null) || db.works.stream().anyMatch(work -> work.name().startsWith(workPrefix)))
+    if ((findFavorite(reloadedFavName) != null) || db.works.stream().anyMatch(work -> work.name().startsWith(workPrefix)) ||
+        db.persons.stream().anyMatch(person -> person.getLastName().equals(personLastName)))
     {
       errorPopup("Records or a favorite from an earlier run of this test are still in the database. Delete them and try again.");
       return;
@@ -1310,8 +1320,8 @@ public final class QueryCtrlr extends QuerySubCtrlr
     charlieWork.setName(workPrefix + " charlie");
     deltaWork  .setName(workPrefix + " delta");
 
-    lima.setName(new PersonName("Lima", "Favorite test"));
-    mike.setName(new PersonName("Mike", "Favorite test"));
+    lima.setName(new PersonName("Lima", personLastName));
+    mike.setName(new PersonName("Mike", personLastName));
 
     bravoWork  .getAuthors().add(lima);
     charlieWork.getAuthors().add(mike);
@@ -1332,11 +1342,13 @@ public final class QueryCtrlr extends QuerySubCtrlr
                                          new TestRow(qtWorks  , QUERY_WHERE_FIELD   , tagTitle .num                        , itemOpContain, -1       , "favorite test charlie"),
                                          new TestRow(qtWorks  , QUERY_WHERE_FIELD   , tagTitle .num                        , itemOpContain, -1       , "favorite test delta"));
 
-    // Cross-step state: the tabs the test opens, the first favorite, the second favorite's cells as saved,
-    // and whether the test has saved the database
+    // Cross-step state: the tabs the test opens (those the main window's search commands open in a list of
+    // their own), the first favorite, the second favorite's cells as saved, and whether the test has saved the
+    // database
 
     QueryCtrlr[] savedFromTab = new QueryCtrlr[1], reopenedTab = new QueryCtrlr[1], reloadSourceTab = new QueryCtrlr[1], reloadedTab = new QueryCtrlr[1],
                  numberedTab = new QueryCtrlr[1], mentionsTab = new QueryCtrlr[1], wiringTab = new QueryCtrlr[1];
+    List<QueryCtrlr> searchTabs = new ArrayList<>();
     QueryFavorite[] sessionFav = new QueryFavorite[1];
     List<String> savedFavCells = new ArrayList<>();
     boolean[] savedToDisk = { false };
@@ -1345,13 +1357,18 @@ public final class QueryCtrlr extends QuerySubCtrlr
 
     seq.setFinalizer(() -> runDelayedInFXThread(1, 200, () ->
     {
-      for (QueryCtrlr ctrlr : Arrays.asList(wiringTab[0], mentionsTab[0], numberedTab[0], reloadedTab[0], reloadSourceTab[0], reopenedTab[0], savedFromTab[0]))
+      List<QueryCtrlr> tabs = new ArrayList<>(searchTabs.reversed());
+      tabs.addAll(Arrays.asList(wiringTab[0], mentionsTab[0], numberedTab[0], reloadedTab[0], reloadSourceTab[0], reopenedTab[0], savedFromTab[0]));
+
+      for (QueryCtrlr ctrlr : tabs)
       {
         if ((ctrlr == null) || (ctrlr.tabPane.getTabs().contains(ctrlr.getTab()) == false)) continue;
 
         ctrlr.tabPane.getSelectionModel().select(ctrlr.getTab());
         ctrlr.queriesTabCtrlr.closeCurrentView();
       }
+
+      ui.typeInOmniSearchBoxForTesting(OmniSearchMode.asYouType, "");  // Leave nothing the test typed in the search box
 
       if (db.isOnline())
       {
@@ -1640,7 +1657,7 @@ public final class QueryCtrlr extends QuerySubCtrlr
       .thenRunAfterDelay(() ->
       {
         QueryCtrlr ctrlr = wiringTab[0] = openTestTab();
-        ctrlr.disableAutoShowDropdownList = true;  // No dropdown list opens as the steps choose cells, until the last steps check which one opens
+        ctrlr.disableAutoShowDropdownList = true;  // No dropdown list opens as the steps choose cells, until the steps that check which one opens
 
         HyperTableRow row = ctrlr.newWiringRow(qtWorks, QUERY_LIST_ALL);
 
@@ -1930,6 +1947,187 @@ public final class QueryCtrlr extends QuerySubCtrlr
         assertEquals(-1, ctrlr.editingColNdx(), "Clearing operand 2 of \"where key works\" opened a dropdown list.");
       })
 
+      // The main window's search commands, each started the way the user starts it. Each opens a query tab
+      // with one row, captioned with the text searched for. The bravo work and Lima get a made-up word in
+      // their descriptions, so that a search for it can find nothing else.
+
+      .thenRunAfterDelay(() ->
+      {
+        db.works  .getByID(bravoID).getMainText().setHtml("A note on " + entryToken);
+        db.persons.getByID(limaID ).getMainText().setHtml("A note on " + entryToken);
+
+        ui.goToRecord(db.works.getByID(deltaID), false);
+      })
+
+      // In its all-fields mode, Enter in the search box for all records searches every field of every record:
+      // the delta work's search key finds the delta work, and the alpha work, whose description mentions it
+
+      .thenRunAfterDelay(() ->
+      {
+        QueryCtrlr ctrlr = newTab(() ->
+        {
+          ui.typeInOmniSearchBoxForTesting(OmniSearchMode.allFields, deltaSearchKey);
+          ui.pressEnterInOmniSearchBoxForTesting();
+        });
+
+        searchTabs.add(ctrlr);
+
+        assertTextSearchTab(ctrlr, "Enter in the all-fields search box", qtAllRecords, QUERY_ANY_FIELD_CONTAINS, deltaSearchKey,
+                            db.works.getByID(alphaID), db.works.getByID(deltaID));
+      })
+
+      // In its find-as-you-type mode, the search box lists the records matching what is typed and highlights
+      // the first. The delta work's full name matches it exactly, which puts it first.
+
+      .thenRunAfterDelay(() -> ui.typeInOmniSearchBoxForTesting(OmniSearchMode.asYouType, workPrefix + " delta"))
+
+      // Enter then goes to the highlighted record, and opens no query tab. If the list had not filled in by
+      // then, Enter would search every field instead, and the main window would show the Queries tab.
+
+      .setDelayMS(2000)
+
+      .thenRunAfterDelay(ui::pressEnterInOmniSearchBoxForTesting)
+
+      .setDelayMS(400)
+
+      .thenRunAfterDelay(() ->
+      {
+        assertEquals(workTabEnum, ui.activeTabEnum(), "Enter in the find-as-you-type search box did not go to the Works tab.");
+        assertSame(db.works.getByID(deltaID), ui.activeRecord(), "Enter in the find-as-you-type search box did not go to the highlighted record.");
+        assertSame(searchTabs.getLast(), ui.queryHyperTab().curQueryCtrlr(), "Enter in the find-as-you-type search box opened a query tab.");
+      })
+
+      // The made-up word is only in descriptions, which the list of matches does not search, so nothing is
+      // highlighted. Enter then searches every field of every record, and finds the bravo work and Lima.
+
+      .thenRunAfterDelay(() -> ui.typeInOmniSearchBoxForTesting(OmniSearchMode.asYouType, entryToken))
+
+      .setDelayMS(2000)
+
+      .thenRunAfterDelay(() ->
+      {
+        QueryCtrlr ctrlr = newTab(ui::pressEnterInOmniSearchBoxForTesting);
+        searchTabs.add(ctrlr);
+
+        assertTextSearchTab(ctrlr, "Enter in the find-as-you-type search box with nothing highlighted", qtAllRecords, QUERY_ANY_FIELD_CONTAINS, entryToken,
+                            db.works.getByID(bravoID), db.persons.getByID(limaID));
+      })
+
+      .setDelayMS(400)
+
+      // "Find records with name containing this text" from the search button's menu, with the search box for
+      // all records showing, finds the four works and the two people
+
+      .thenRunAfterDelay(() ->
+      {
+        QueryCtrlr ctrlr = newTab(() -> ui.findFromSearchBoxForTesting(hdtNone, "favorite test", true));
+        searchTabs.add(ctrlr);
+
+        assertTextSearchTab(ctrlr, "Finding records by name from the search box for all records", qtAllRecords, QUERY_WITH_NAME_CONTAINING, "favorite test",
+                            db.works.getByID(alphaID), db.works.getByID(bravoID), db.works.getByID(charlieID), db.works.getByID(deltaID),
+                            db.persons.getByID(limaID), db.persons.getByID(mikeID));
+      })
+
+      // With the search box for works showing, "Find records with any field containing this text" searches
+      // only works, so it finds the bravo work and not Lima
+
+      .thenRunAfterDelay(() ->
+      {
+        QueryCtrlr ctrlr = newTab(() -> ui.findFromSearchBoxForTesting(hdtWork, entryToken, false));
+        searchTabs.add(ctrlr);
+
+        assertTextSearchTab(ctrlr, "Finding works by any field from the search box for works", qtWorks, QUERY_ANY_FIELD_CONTAINS, entryToken,
+                            db.works.getByID(bravoID));
+      })
+
+      // "Find records with name containing this text" for works goes to the work when it finds only one, and
+      // leaves the query tab open
+
+      .thenRunAfterDelay(() -> searchTabs.add(newTab(() -> ui.findFromSearchBoxForTesting(hdtWork, "favorite test alpha", true))))
+
+      .thenRunAfterDelay(() ->
+      {
+        QueryCtrlr ctrlr = searchTabs.getLast();
+        String desc = "Finding works by name from the search box for works, with one found";
+
+        assertEquals(workTabEnum, ui.activeTabEnum(), desc + ", did not go to the Works tab.");
+        assertSame(db.works.getByID(alphaID), ui.activeRecord(), desc + ", did not go to the work found.");
+        assertTrue(ctrlr.tabPane.getTabs().contains(ctrlr.getTab()), desc + ", closed the query tab.");
+
+        assertTextSearchTab(ctrlr, desc, qtWorks, QUERY_WITH_NAME_CONTAINING, "favorite test alpha", db.works.getByID(alphaID));
+      })
+
+      // When it finds none (the made-up word is in no work's name), it closes the query tab, goes back to the
+      // record the main window showed, and says on the status line what it searched for
+
+      .thenRunAfterDelay(() -> searchTabs.add(newTab(() -> ui.findFromSearchBoxForTesting(hdtWork, entryToken, true))))
+
+      .thenRunAfterDelay(() ->
+      {
+        QueryCtrlr ctrlr = searchTabs.getLast();
+        String desc = "Finding works by name from the search box for works, with none found";
+
+        assertFalse(ctrlr.tabPane.getTabs().contains(ctrlr.getTab()), desc + ", left the query tab open.");
+        assertEquals(workTabEnum, ui.activeTabEnum(), desc + ", did not go back to the Works tab.");
+        assertSame(db.works.getByID(alphaID), ui.activeRecord(), desc + ", did not go back to the alpha work.");
+        assertEquals("No results: Searched Work records for \"" + entryToken + '"', ui.lblStatus.getText(), desc + ", left the wrong status line.");
+      })
+
+      // When it finds several, the main window stays on the query tab
+
+      .thenRunAfterDelay(() ->
+      {
+        QueryCtrlr ctrlr = newTab(() -> ui.findFromSearchBoxForTesting(hdtWork, "favorite test", true));
+        searchTabs.add(ctrlr);
+
+        assertTextSearchTab(ctrlr, "Finding works by name from the search box for works, with several found", qtWorks, QUERY_WITH_NAME_CONTAINING, "favorite test",
+                            db.works.getByID(alphaID), db.works.getByID(bravoID), db.works.getByID(charlieID), db.works.getByID(deltaID));
+      })
+
+      .thenRunAfterDelay(() ->
+      {
+        assertEquals(queryTabEnum, ui.activeTabEnum(), "Finding works by name from the search box for works, with several found, left the Queries tab.");
+        assertSame(searchTabs.getLast(), ui.queryHyperTab().curQueryCtrlr(), "Finding works by name from the search box for works, with several found, left its query tab.");
+
+        ui.goToRecord(db.works.getByID(deltaID), false);  // For the next step
+      })
+
+      // The Mentions button searches for records with any text that would link to the record shown: on the
+      // delta work, it finds the alpha work, whose description mentions the delta work
+
+      .thenRunAfterDelay(() ->
+      {
+        HDT_Work delta = db.works.getByID(deltaID);
+        QueryCtrlr ctrlr = newTab(ui::clickMentionsButton);
+        searchTabs.add(ctrlr);
+
+        String desc = "The Mentions button on the delta work";
+        HyperTableRow row = assertSearchTab(ctrlr, desc, qtAllRecords, QUERY_MATCHING_RECORD, "Mentions: " + delta.defaultCellText(), db.works.getByID(alphaID));
+
+        assertEquals(hdtWork, getCellType(row.getCell(OPERAND_1_COL_NDX)), desc + ": wrong record type in operand 1.");
+        assertEquals(deltaID, row.getID(OPERAND_2_COL_NDX)               , desc + ": operand 2 is not the delta work.");
+
+        ui.goToRecord(db.works.getByID(bravoID), false);  // For the next step
+      })
+
+      // On a record nothing mentions, the Mentions button closes its query tab, goes back to the record and
+      // says so on the status line
+
+      .thenRunAfterDelay(() ->
+      {
+        HDT_Work bravo = db.works.getByID(bravoID);
+        TabPane queryTabPane = searchTabs.getLast().tabPane;
+        int tabCount = queryTabPane.getTabs().size();
+        String desc = "The Mentions button on a record nothing mentions";
+
+        ui.clickMentionsButton();
+
+        assertEquals(tabCount, queryTabPane.getTabs().size(), desc + " left a query tab open.");
+        assertEquals(workTabEnum, ui.activeTabEnum(), desc + " did not go back to the Works tab.");
+        assertSame(bravo, ui.activeRecord(), desc + " did not go back to the record.");
+        assertEquals("No mentioners: work \"" + bravo.defaultCellText() + '"', ui.lblStatus.getText(), desc + " left the wrong status line.");
+      })
+
       .thenExpectLackOfPopupAfterDelay()
 
       .start();
@@ -2176,6 +2374,43 @@ public final class QueryCtrlr extends QuerySubCtrlr
     ctrlr.results().forEach(resultRow -> found.add(resultRow.getRecord()));
 
     assertEquals(Set.of(expected), found, queryDesc + " found " + found.stream().map(HDT_Record::defaultCellText).sorted().toList() + '.');
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /**
+   * Asserts that the tab a main window command opened has one row, of the query type and query given, the
+   * caption given and exactly the expected records as its results, and returns the row.
+   */
+  private static HyperTableRow assertSearchTab(QueryCtrlr ctrlr, String desc, QueryType queryType, int queryID, String caption, HDT_Record... expected)
+  {
+    assertEquals(1, ctrlr.htFields.dataRowCount(), desc + ": the query tab does not have one row.");
+
+    HyperTableRow row = ctrlr.htFields.getRow(0);
+
+    assertEquals(queryType.getCode(), row.getID(QUERY_TYPE_COL_NDX), desc + ": wrong query type.");
+    assertEquals(queryID            , row.getID(QUERY_COL_NDX)     , desc + ": wrong query.");
+    assertEquals(caption            , ctrlr.getTab().getText()     , desc + ": wrong tab caption.");
+
+    assertFound(ctrlr, desc, expected);
+
+    return row;
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /**
+   * Asserts that the tab a main window command opened to search for the text has one row, of the query type
+   * and query given, with the text in operand 1 and as the tab's caption, and exactly the expected records
+   * as its results.
+   */
+  private static void assertTextSearchTab(QueryCtrlr ctrlr, String desc, QueryType queryType, int queryID, String text, HDT_Record... expected)
+  {
+    HyperTableRow row = assertSearchTab(ctrlr, desc, queryType, queryID, text, expected);
+
+    assertEquals(text, row.getText(OPERAND_1_COL_NDX), desc + ": wrong text in operand 1.");
   }
 
 //---------------------------------------------------------------------------

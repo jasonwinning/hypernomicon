@@ -110,6 +110,7 @@ import javafx.beans.binding.BooleanExpression;
 import javafx.beans.property.Property;
 import javafx.beans.property.SimpleObjectProperty;
 import javafx.collections.ObservableList;
+import javafx.event.ActionEvent;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
 import javafx.geometry.Point2D;
@@ -1053,13 +1054,7 @@ public final class MainCtrlr
         btnPreviewWindow.fire();
     });
 
-    assignShortcut(ShortcutContext.MainWindow, ShortcutAction.ShowMentions, () ->
-    {
-      ButtonBase btn = db.ftsEnabledOnThisComputer() ? btnMentions : btnMentionsPlain;
-
-      if (btn.isDisabled() == false)
-        btn.fire();
-    });
+    assignShortcut(ShortcutContext.MainWindow, ShortcutAction.ShowMentions, this::clickMentionsButton);
 
     assignShortcut(ShortcutContext.MainWindow, ShortcutAction.CreateNewRecord, () ->
     {
@@ -4401,6 +4396,60 @@ public final class MainCtrlr
     }
 
     safeFocus(ctfOmniGoTo);
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /**
+   * For the Queries tab test: empties the search box for all records, shows it in the given mode as the
+   * find shortcut does, and types the text into it.
+   */
+  public void typeInOmniSearchBoxForTesting(OmniSearchMode mode, String text)
+  {
+    ctfOmniGoTo.clear();
+    omniFocus(mode, true);
+    ctfOmniGoTo.setText(text);
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /** For the Queries tab test: presses Enter in the search box for all records. */
+  public void pressEnterInOmniSearchBoxForTesting()
+  {
+    ctfOmniGoTo.fireEvent(new ActionEvent());
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /**
+   * For the Queries tab test: selects the search box tab for the record type as a click on the tab does
+   * (the tab for all records if the type is hdtNone), types the text into its search box, and chooses
+   * "Find records with name containing this text" or "Find records with any field containing this text"
+   * from the search button's menu.
+   */
+  public void findFromSearchBoxForTesting(RecordType type, String text, boolean withinName)
+  {
+    selectorTabPane.getSelectionModel().select(type == hdtNone ? tabOmniSelector : selectorTabs.get(getTabEnumByRecordType(type)));
+    tfSelector.setText(text);
+    (withinName ? mnuFindWithinName : mnuFindWithinAnyField).fire();
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /**
+   * Clicks the Mentions button, in whichever of its two forms is shown, unless it is disabled. The
+   * Queries tab test clicks it this way too.
+   */
+  public void clickMentionsButton()
+  {
+    ButtonBase btn = db.ftsEnabledOnThisComputer() ? btnMentions : btnMentionsPlain;
+
+    if (btn.isDisabled() == false)
+      btn.fire();
   }
 
 //---------------------------------------------------------------------------
