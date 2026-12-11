@@ -729,7 +729,13 @@ public final class BibManager extends NonmodalWindow
 
     BibEntry<?, ?> entry = curRow.getEntry();
 
-    list.forEach(entry::updateRelative);
+    if (entry.updateRelatives(list) == false) return;
+
+    // The copy gave the relatives this entry's ISBNs, so the related works with other ISBNs are ones it
+    // did not reach, such as works with no entry: offer the ISBNs to those
+
+    HDT_Work work = entry.getWork();
+    work.offerISBNsTo(work.relatedWorksWithOtherISBNs());
 
     refresh();
     ui.update();
@@ -807,7 +813,7 @@ public final class BibManager extends NonmodalWindow
       BibEntry<?, ?> parentEntry = libraryWrapper.getEntryByKey(work.largerWork.get().getBibEntryKey());
 
       if (parentEntry.getEntryType().isParent())
-        parentEntry.updateRelative(new RelatedBibEntry(BibEntryRelation.Child, entry));
+        parentEntry.updateRelatives(List.of(new RelatedBibEntry(BibEntryRelation.Child, entry)));
     }
 
     workRecordToAssign.setValue(null);

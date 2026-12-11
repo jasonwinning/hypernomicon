@@ -22,11 +22,13 @@ import static org.hypernomicon.bib.data.BibField.BibFieldEnum.*;
 import static org.hypernomicon.model.records.RecordType.*;
 import static org.hypernomicon.model.records.HDT_RecordBase.*;
 import static org.hypernomicon.model.HyperDB.*;
+import static org.hypernomicon.util.UIUtil.*;
 
 import java.util.*;
 
 import org.hypernomicon.bib.authors.BibAuthors;
 import org.hypernomicon.bib.data.BibData;
+import org.hypernomicon.bib.data.BibField.BibFieldEnum;
 import org.hypernomicon.bib.data.EntryType;
 import org.hypernomicon.bib.mendeley.MendeleyDocument;
 import org.hypernomicon.bib.mendeley.MendeleyWrapper;
@@ -178,11 +180,16 @@ public abstract class BibEntry<BibEntry_T extends BibEntry<BibEntry_T, BibCollec
   /**
    * Runs writes to this entry during which a linked work takes the ISBNs it is given without the dialog that
    * offers them to the other works under its topmost larger work (see {@link HDT_Work#setISBNs(List, boolean)}).
-   * A sync makes its writes through it (the server's values, and the merge dialog's result when the server and
-   * Hypernomicon have both changed the entry), so that each work gets its own entry's ISBNs. A sync goes through
-   * the entries in no set order, and offering one entry's ISBNs to the related works partway through could
-   * overwrite a change made here that has not been uploaded yet, or turn the server's change to a related entry
-   * handled later into a conflict needing a merge.
+   * It is for writes that already settle which works get which ISBNs:
+   * <ul>
+   * <li>A sync's writes (the server's values, and the merge dialog's result when the server and Hypernomicon have
+   * both changed the entry), so that each work gets its own entry's ISBNs. A sync goes through the entries in no
+   * set order, and offering one entry's ISBNs to the related works partway through could overwrite a change
+   * made here that has not been uploaded yet, or turn the server's change to a related entry handled later into
+   * a conflict needing a merge.</li>
+   * <li>The book data copied to related entries (see {@link #updateRelatives}), where the entries being
+   * updated are the ones chosen.</li>
+   * </ul>
    * @param writes The writes
    */
   void writeWithoutISBNOffer(Runnable writes)
@@ -393,30 +400,88 @@ public abstract class BibEntry<BibEntry_T extends BibEntry<BibEntry_T, BibCollec
 
 //---------------------------------------------------------------------------
 
+  /**
+   * The book data that {@link #updateRelative} copies to a relative: each of the relative's fields, mapped to
+   * the field of this entry whose value it takes. The book's title is a child's container title, and the
+   * other way round.
+   * @param relation How the relative is related to this entry
+   * @return The fields, in the order a confirmation lists them
+   */
+  private static Map<BibFieldEnum, BibFieldEnum> bookFields(BibEntryRelation relation)
+  {
+    Map<BibFieldEnum, BibFieldEnum> fields = new LinkedHashMap<>();
+
+    switch (relation)
+    {
+      case Child   -> fields.put(bfContainerTitle, bfTitle);
+      case Parent  -> fields.put(bfTitle, bfContainerTitle);
+      case Sibling -> fields.put(bfContainerTitle, bfContainerTitle);
+    }
+
+    for (BibFieldEnum field : List.of(bfVolume, bfPublisher, bfPubLoc, bfEdition, bfISBNs))
+      fields.put(field, field);
+
+    return fields;
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /**
+   * Copies this entry's book data to each of the relatives, values and blanks alike, so that the data stays
+   * that of one edition; see {@link #updateRelative}. If that would clear a field that has a value in any of
+   * them, asks first, naming the fields.
+   * @param relatives The related entries
+   * @return false if the user declined, in which case nothing was copied
+   */
+  boolean updateRelatives(List<RelatedBibEntry> relatives)
+  {
+    List<String> clearedLines = new ArrayList<>();
+
+    relatives.forEach(relative ->
+    {
+      List<String> clearedFields = bookFields(relative.relation).entrySet().stream()
+        .filter(field -> relative.entry.fieldNotEmpty(field.getKey()) && (fieldNotEmpty(field.getValue()) == false))
+        .map(field -> field.getKey().getUserFriendlyName())
+        .toList();
+
+      if (clearedFields.isEmpty() == false)
+        clearedLines.add(relative.entry.getCellText(false, false) + ": " + String.join(", ", clearedFields));
+    });
+
+    if (clearedLines.isEmpty() == false)
+    {
+      String msg = '"' + getCellText(false, false) + "\" has no value for some of the book data\n" +
+                   "that would be copied from it, so these fields would be cleared:\n\n" +
+                   String.join("\n", clearedLines) + "\n\nCopy the book data anyway?";
+
+      if (confirmDialog(msg, false) == false)
+        return false;
+    }
+
+    relatives.forEach(this::updateRelative);
+
+    return true;
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /**
+   * Copies this entry's book data (see {@link #bookFields}) and book authors to the relative. A linked
+   * relative's work takes the ISBNs without the dialog that offers them to the rest of its family: the
+   * caller has chosen the entries to update.
+   * @param relative The related entry
+   */
   protected void updateRelative(RelatedBibEntry relative)
   {
-    relative.entry.setStr(bfVolume   , getStr(bfVolume   ));
-    relative.entry.setStr(bfPublisher, getStr(bfPublisher));
-    relative.entry.setStr(bfPubLoc   , getStr(bfPubLoc   ));
-    relative.entry.setStr(bfEdition  , getStr(bfEdition  ));
-
-    switch (relative.relation)
+    relative.entry.writeWithoutISBNOffer(() -> bookFields(relative.relation).forEach((destField, srcField) ->
     {
-      case Child:
-
-        relative.entry.setMultiStr(bfContainerTitle, getMultiStr(bfTitle));
-        break;
-
-      case Parent:
-
-        relative.entry.setMultiStr(bfTitle, getMultiStr(bfContainerTitle));
-        break;
-
-      case Sibling:
-
-        relative.entry.setMultiStr(bfContainerTitle, getMultiStr(bfContainerTitle));
-        break;
-    }
+      if (srcField.isMultiLine())
+        relative.entry.setMultiStr(destField, getMultiStr(srcField));
+      else
+        relative.entry.setStr(destField, getStr(srcField));
+    }));
 
     syncBookAuthorsTo(relative);
   }

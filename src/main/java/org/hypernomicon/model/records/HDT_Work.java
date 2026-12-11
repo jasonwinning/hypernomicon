@@ -451,15 +451,66 @@ public class HDT_Work extends HDT_RecordWithMainText implements HDT_RecordWithFi
 
     list.remove(orig);
 
-    if (list.isEmpty()) return;
+    orig.offerISBNsTo(list);
+  }
 
-    UpdateISBNsDlgCtrlr dlg = new UpdateISBNsDlgCtrlr(orig, list);
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /**
+   * Asks in a dialog which of the works should get this work's ISBNs (all are checked to begin with), and
+   * gives them to the ones chosen.
+   * @param works The works to offer the ISBNs to; if there are none, nothing is shown
+   */
+  public void offerISBNsTo(Collection<HDT_Work> works)
+  {
+    if (works.isEmpty()) return;
+
+    UpdateISBNsDlgCtrlr dlg = new UpdateISBNsDlgCtrlr(this, works);
 
     if (dlg.showModal() == false) return;
 
-    String isbnStr = orig.getTagString(tagISBN);
+    String isbnStr = getTagString(tagISBN);
 
     dlg.worksToUpdate().forEach(work -> work.updateTagString(tagISBN, isbnStr));
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /**
+   * The works related to this one as the "Update ISBNs" dialog counts them: its topmost larger work and every
+   * work under that, other than this one
+   * @return The related works
+   */
+  public List<HDT_Work> relatedWorks()
+  {
+    HDT_Work ancestor = this;
+
+    while (ancestor.largerWork.isNotNull())
+      ancestor = ancestor.largerWork.get();
+
+    List<HDT_Work> list = new ArrayList<>();
+
+    ancestor.addThisWorkAndDescendantsToList(list);
+
+    list.remove(this);
+
+    return list;
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /**
+   * The related works (see {@link #relatedWorks}) whose ISBNs are not the same as this work's
+   * @return The works
+   */
+  public List<HDT_Work> relatedWorksWithOtherISBNs()
+  {
+    Set<String> ownISBNs = new HashSet<>(getISBNs());
+
+    return relatedWorks().stream().filter(work -> new HashSet<>(work.getISBNs()).equals(ownISBNs) == false).toList();
   }
 
 //---------------------------------------------------------------------------
@@ -509,14 +560,8 @@ public class HDT_Work extends HDT_RecordWithMainText implements HDT_RecordWithFi
 
     updateTagString(tagISBN, isbnStr);
 
-    if (offerToRelatedWorks == false) return;
-
-    HDT_Work ancestor = this;
-
-    while (ancestor.largerWork.isNotNull())
-      ancestor = ancestor.largerWork.get();
-
-    ancestor.interactivelyUpdateISBNsForThisWorkAndDescendants(this);
+    if (offerToRelatedWorks)
+      offerISBNsTo(relatedWorks());
   }
 
 //---------------------------------------------------------------------------
