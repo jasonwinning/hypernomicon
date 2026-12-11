@@ -77,6 +77,7 @@ public abstract class BibEntry<BibEntry_T extends BibEntry<BibEntry_T, BibCollec
   protected BibEntry<BibEntry_T, BibCollection_T> backupItem = null;
   private final LibraryWrapper<BibEntry_T, BibCollection_T> libWrapper;
   private final BibEntry_T thisEntry;
+  private boolean withholdISBNOffer = false;
 
   /**
    * This function assumes that authors is set as if it came from calling getAuthors() on the parent BibData.
@@ -126,6 +127,9 @@ public abstract class BibEntry<BibEntry_T extends BibEntry<BibEntry_T, BibCollec
   @SuppressWarnings("unchecked")
   protected final <T extends LibraryWrapper<BibEntry_T, BibCollection_T>> T getLibrary() { return (T)libWrapper; }
 
+  /** Whether setting the linked work's ISBNs offers them to its related works: not during {@link #writeWithoutISBNOffer}. */
+  protected final boolean offerISBNsToRelatedWorks() { return withholdISBNOffer == false; }
+
   @Override public HDT_Work getWork()         { return thisIsBackup ? null  : db.getWorkByBibEntryKey(getKey()); }
   @Override public HDT_WorkType getWorkType() { return linkedToWork() ? getWork().workType.get() : EntryType.toWorkType(getEntryType()); }
 
@@ -172,6 +176,33 @@ public abstract class BibEntry<BibEntry_T extends BibEntry<BibEntry_T, BibCollec
 //---------------------------------------------------------------------------
 
   /**
+   * Runs writes to this entry during which a linked work takes the ISBNs it is given without the dialog that
+   * offers them to the other works under its topmost larger work (see {@link HDT_Work#setISBNs(List, boolean)}).
+   * A sync makes its writes through it (the server's values, and the merge dialog's result when the server and
+   * Hypernomicon have both changed the entry), so that each work gets its own entry's ISBNs. A sync goes through
+   * the entries in no set order, and offering one entry's ISBNs to the related works partway through could
+   * overwrite a change made here that has not been uploaded yet, or turn the server's change to a related entry
+   * handled later into a conflict needing a merge.
+   * @param writes The writes
+   */
+  void writeWithoutISBNOffer(Runnable writes)
+  {
+    withholdISBNOffer = true;
+
+    try
+    {
+      writes.run();
+    }
+    finally
+    {
+      withholdISBNOffer = false;
+    }
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /**
    * {@inheritDoc}
    * <p>
    * An entry also takes its backup copy from the data: an object read from the library file carries the
@@ -180,8 +211,9 @@ public abstract class BibEntry<BibEntry_T extends BibEntry<BibEntry_T, BibCollec
    * <p>
    * When the data is the server's current version and the entry is linked to a work record, the fields
    * the record stores (title, ISBNs, miscellaneous information, DOI, date, and the URL unless the record's
-   * URL has the {@code ext1://} prefix) are set from the server's values. If the authors differ from the
-   * record's as well, the merge dialog is opened for them, unless the caller is about to open it anyway.
+   * URL has the {@code ext1://} prefix) are set from the server's values, the ISBNs without offering them to
+   * related works (see {@link #writeWithoutISBNOffer}). If the authors differ from the record's as well, the
+   * merge dialog is opened for them, unless the caller is about to open it anyway.
    */
   @Override public final void update(JsonObj jObj, boolean updatingExistingDataFromServer, boolean preMerge)
   {
@@ -207,15 +239,18 @@ public abstract class BibEntry<BibEntry_T extends BibEntry<BibEntry_T, BibCollec
 
     if ((updatingExistingDataFromServer == false) || (linkedToWork() == false)) return;
 
-    setMultiStr(bfTitle, backupItem.getMultiStr(bfTitle));
-    setMultiStr(bfISBNs, backupItem.getMultiStr(bfISBNs));
-    setMultiStr(bfMisc, backupItem.getMultiStr(bfMisc));
-    setStr(bfDOI, backupItem.getStr(bfDOI));
-    setDate(backupItem.getDate());
+    writeWithoutISBNOffer(() ->
+    {
+      setMultiStr(bfTitle, backupItem.getMultiStr(bfTitle));
+      setMultiStr(bfISBNs, backupItem.getMultiStr(bfISBNs));
+      setMultiStr(bfMisc, backupItem.getMultiStr(bfMisc));
+      setStr(bfDOI, backupItem.getStr(bfDOI));
+      setDate(backupItem.getDate());
 
-    String url = getStr(bfURL);
-    if (url.startsWith(EXT_1) == false)
-      setStr(bfURL, backupItem.getStr(bfURL));
+      String url = getStr(bfURL);
+      if (url.startsWith(EXT_1) == false)
+        setStr(bfURL, backupItem.getStr(bfURL));
+    });
 
     if (preMerge) return; // authors always get updated during merge
 

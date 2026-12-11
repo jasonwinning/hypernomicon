@@ -326,8 +326,8 @@ public abstract class LibraryWrapper<BibEntry_T extends BibEntry<BibEntry_T, Bib
 
       entry.update(jObj, true, true);
 
-      mwd.showModal();       // Just do the merge because the cancel button gets
-      mwd.mergeInto(entry);  // removed from the merge window in this situation
+      mwd.showModal();                                          // Just do the merge because the cancel button gets
+      entry.writeWithoutISBNOffer(() -> mwd.mergeInto(entry));  // removed from the merge window in this situation
 
     }, true);
 

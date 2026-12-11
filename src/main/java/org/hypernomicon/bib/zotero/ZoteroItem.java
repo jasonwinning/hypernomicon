@@ -454,9 +454,9 @@ public class ZoteroItem extends BibEntry<ZoteroItem, ZoteroCollection> implement
     {
       switch (bibFieldEnum)
       {
-        case bfTitle : getWork().setName(BibField.buildTitle(list));   return;
-        case bfISBNs : getWork().setISBNs(list);                       return;
-        case bfMisc  : getWork().setMiscBib(strListToStr(list, true)); return;
+        case bfTitle : getWork().setName(BibField.buildTitle(list));         return;
+        case bfISBNs : getWork().setISBNs(list, offerISBNsToRelatedWorks()); return;
+        case bfMisc  : getWork().setMiscBib(strListToStr(list, true));       return;
         default      : break;
       }
     }

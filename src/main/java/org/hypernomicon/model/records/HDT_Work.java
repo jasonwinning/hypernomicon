@@ -486,7 +486,15 @@ public class HDT_Work extends HDT_RecordWithMainText implements HDT_RecordWithFi
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
-  public void setISBNs(List<String> list)
+  public void setISBNs(List<String> list) { setISBNs(list, true); }
+
+  /**
+   * Sets the work's ISBNs to the valid ones found in the list.
+   * @param list The ISBNs
+   * @param offerToRelatedWorks Whether, if the ISBNs change, to ask in a dialog which of the other works under
+   *                            the same topmost larger work should get the same ISBNs
+   */
+  public void setISBNs(List<String> list, boolean offerToRelatedWorks)
   {
     List<String> allIsbns = new ArrayList<>();
 
@@ -500,6 +508,8 @@ public class HDT_Work extends HDT_RecordWithMainText implements HDT_RecordWithFi
     String isbnStr = String.join("; ", allIsbns);
 
     updateTagString(tagISBN, isbnStr);
+
+    if (offerToRelatedWorks == false) return;
 
     HDT_Work ancestor = this;
 
