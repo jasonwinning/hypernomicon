@@ -117,7 +117,7 @@ public final class QueryCtrlr extends QuerySubCtrlr
   private boolean programmaticCustomLogicChange = false,
                   disableAutoShowDropdownList = false,
                   inRecordMode = true,
-                  searchLinkedRecords;
+                  includeObjectNames;
 
   public static final int ROW_NUMBER_COL_NDX = 0,
                           QUERY_TYPE_COL_NDX = 1,
@@ -132,7 +132,7 @@ public final class QueryCtrlr extends QuerySubCtrlr
 //---------------------------------------------------------------------------
 
   public List<ResultRow> results()        { return inReportMode() ? List.of() : Collections.unmodifiableList(resultsBackingList); }
-  public boolean getSearchLinkedRecords() { return searchLinkedRecords; }
+  public boolean getIncludeObjectNames()  { return includeObjectNames; }
   public boolean inReportMode()           { return inRecordMode == false; }
 
   void focusOnFields()                    { safeFocus(tvFields); }
@@ -848,7 +848,7 @@ public final class QueryCtrlr extends QuerySubCtrlr
 
     QuerySource combinedSource = run.combinedSource();
 
-    searchLinkedRecords = combinedSource.recordType() != hdtNone;
+    includeObjectNames = combinedSource.recordType() != hdtNone;
 
     tvResults.setItems(FXCollections.emptyObservableList());
 

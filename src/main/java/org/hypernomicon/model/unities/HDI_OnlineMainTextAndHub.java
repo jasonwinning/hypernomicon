@@ -300,7 +300,7 @@ public class HDI_OnlineMainTextAndHub extends HDI_OnlineBase<HDI_OfflineMainText
   /**
    * {@inheritDoc}
    */
-  @Override public void getStrings(List<String> list, Tag tag, boolean searchLinkedRecords, boolean engChar)
+  @Override public void getStrings(List<String> list, Tag tag, boolean includeObjectNames, boolean engChar)
   {
     switch (tag)
     {

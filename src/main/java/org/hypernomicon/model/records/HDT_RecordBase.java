@@ -628,7 +628,7 @@ public abstract class HDT_RecordBase implements HDT_Record
   /**
    * {@inheritDoc}
    */
-  @Override public void getAllStrings(List<String> list, boolean searchLinkedRecords, boolean includeMainText, boolean engChar)
+  @Override public void getAllStrings(List<String> list, boolean includeObjectNames, boolean includeMainText, boolean engChar)
   {
     getSearchKeys().forEach(binding -> list.add(binding.getUserText()));
 
@@ -651,7 +651,7 @@ public abstract class HDT_RecordBase implements HDT_Record
       if (tag == type.getNameTag())
         list.add(engChar ? getNameEngChar() : name());
       else
-        item.getStrings(list, tag, searchLinkedRecords, engChar);
+        item.getStrings(list, tag, includeObjectNames, engChar);
     });
   }
 

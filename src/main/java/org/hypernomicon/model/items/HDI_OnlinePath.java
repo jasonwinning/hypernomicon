@@ -142,7 +142,7 @@ public class HDI_OnlinePath extends HDI_OnlineBase<HDI_OfflinePath>
   /**
    * {@inheritDoc}
    */
-  @Override public void getStrings(List<String> list, Tag tag, boolean searchLinkedRecords, boolean engChar)
+  @Override public void getStrings(List<String> list, Tag tag, boolean includeObjectNames, boolean engChar)
   {
     if (hyperPath.isEmpty())
       return;

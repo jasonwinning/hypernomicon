@@ -76,15 +76,17 @@ public interface HDT_Record
   /**
    * Add strings associated with this record to the passed-in list for search and indexing purposes.
    * @param list The passed-in list where strings are being accumulated
-   * @param searchLinkedRecords Whether to include the strings for this record's related records
-   * <p>For example, if this is called on a debate record, the larger debate names would be added as well.</p>
+   * @param includeObjectNames Whether to include the names of the records this record points to (the objects
+   * of its relations), never those of the records that point to it
+   * <p>For example, if this is called on a debate record, the larger debate names would be added as well. An
+   * author with no person record is part of this record's own text, so it is added either way.</p>
    * <p>The "where any field contains" query passes true if and only if the search is constrained
    * to a certain record type.</p>
    * @param includeMainText Whether to include the main text. Main text is indexed separately when
    * building the mentions index.
    * @param engChar If true, add text converted to English characters
    */
-  void getAllStrings(List<String> list, boolean searchLinkedRecords, boolean includeMainText, boolean engChar);
+  void getAllStrings(List<String> list, boolean includeObjectNames, boolean includeMainText, boolean engChar);
   String name();
   void setName(String str);
 

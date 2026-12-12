@@ -89,9 +89,9 @@ public class HDI_OnlineNestedPointer extends HDI_OnlineBase<HDI_OfflineNestedPoi
   /**
    * {@inheritDoc}
    */
-  @Override public void getStrings(List<String> list, Tag tag, boolean searchLinkedRecords, boolean engChar)
+  @Override public void getStrings(List<String> list, Tag tag, boolean includeObjectNames, boolean engChar)
   {
-    if ((searchLinkedRecords == false) || (target == null))
+    if ((includeObjectNames == false) || (target == null))
       return;
 
     String str = target.defaultCellText();

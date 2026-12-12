@@ -45,7 +45,7 @@ public class HDI_OnlineTernary extends HDI_OnlineBase<HDI_OfflineTernary>
   /**
    * {@inheritDoc}
    */
-  @Override public void getStrings(List<String> list, Tag tag, boolean searchLinkedRecords, boolean engChar) { }
+  @Override public void getStrings(List<String> list, Tag tag, boolean includeObjectNames, boolean engChar) { }
 
   @Override public void setFromOfflineValue(HDI_OfflineTernary val, Tag tag)                { value = val.get(); }
   @Override public String getResultTextForTag(Tag tag, boolean limitTo20Items)              { return Ternary.isNullOrUnset(value) ? "" : value.toString(); }

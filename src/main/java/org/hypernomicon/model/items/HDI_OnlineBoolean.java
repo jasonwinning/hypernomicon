@@ -48,7 +48,7 @@ public class HDI_OnlineBoolean extends HDI_OnlineBase<HDI_OfflineBoolean>
   /**
    * {@inheritDoc}
    */
-  @Override public void getStrings(List<String> list, Tag tag, boolean searchLinkedRecords, boolean engChar) { }
+  @Override public void getStrings(List<String> list, Tag tag, boolean includeObjectNames, boolean engChar) { }
 
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------

@@ -131,9 +131,9 @@ public class HDI_OnlinePointerMulti extends HDI_OnlineBase<HDI_OfflinePointerMul
   /**
    * {@inheritDoc}
    */
-  @Override public void getStrings(List<String> list, Tag tag, boolean searchLinkedRecords, boolean engChar)
+  @Override public void getStrings(List<String> list, Tag tag, boolean includeObjectNames, boolean engChar)
   {
-    if (searchLinkedRecords)
+    if (includeObjectNames)
       db.getObjectList(relType, record, false).forEach(objRecord -> list.add(engChar ? convertToEnglishChars(objRecord.defaultCellText()) : objRecord.defaultCellText()));
   }
 

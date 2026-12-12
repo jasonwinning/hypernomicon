@@ -55,7 +55,7 @@ public class HDI_OnlineHubSpokes extends HDI_OnlineBase<HDI_OfflineHubSpokes>
   /**
    * {@inheritDoc}
    */
-  @Override public void getStrings(List<String> list, Tag tag, boolean searchLinkedRecords, boolean engChar) { }
+  @Override public void getStrings(List<String> list, Tag tag, boolean includeObjectNames, boolean engChar) { }
 
   @Override public String getResultTextForTag(Tag tag, boolean limitTo20Items) { return null; }
   @Override public int getResultCount(Tag tag)                                 { return hub.spokes.size(); }

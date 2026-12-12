@@ -67,7 +67,7 @@ public class HDI_OnlineBibDate extends HDI_OnlineBase<HDI_OfflineBibDate>
   /**
    * {@inheritDoc}
    */
-  @Override public void getStrings(List<String> list, Tag tag, boolean searchLinkedRecords, boolean engChar)
+  @Override public void getStrings(List<String> list, Tag tag, boolean includeObjectNames, boolean engChar)
   {
     list.add(engChar ? convertToEnglishChars(value.displayToUser()) : value.displayToUser());
   }

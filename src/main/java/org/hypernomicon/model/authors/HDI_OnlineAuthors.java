@@ -62,10 +62,10 @@ public class HDI_OnlineAuthors extends HDI_OnlineBase<HDI_OfflineAuthors>
   /**
    * {@inheritDoc}
    */
-  @Override public void getStrings(List<String> list, Tag tag, boolean searchLinkedRecords, boolean engChar)
+  @Override public void getStrings(List<String> list, Tag tag, boolean includeObjectNames, boolean engChar)
   {
     for (RecordAuthor author : getAuthors())
-      if (searchLinkedRecords || (author.getPerson() == null))
+      if (includeObjectNames || (author.getPerson() == null))
         list.add(author.fullName(engChar));
   }
 
