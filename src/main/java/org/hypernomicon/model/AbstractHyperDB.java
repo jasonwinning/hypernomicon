@@ -160,6 +160,13 @@ public abstract class AbstractHyperDB
   protected abstract void populateFilePathRegistry();
 
   /**
+   * Prune the {@link DatabaseRegistry} entries and full-text
+   * index folders of other databases that have not been found for too long. Called during load,
+   * once this database's ID is settled.
+   */
+  protected abstract void garbageCollectDatabaseRegistry();
+
+  /**
    * Reads the settings file into {@link #prefs}, with {@link #readSettingsFromStream}. It runs before
    * the records are brought online, so the integrity check can warn about files that are out of
    * step before they cause errors; {@link #applySettings} then does the part that needs the records.
@@ -1995,13 +2002,46 @@ public abstract class AbstractHyperDB
 
     try (DigestInputStream dis = new DigestInputStream(is, md))
     {
-      prefs = XmlSupport.importPreferences(dis, XML_FILES_CHARSET).node("org").node("hypernomicon").node("model");
+      prefs = importSettings(dis);
 
       xmlChecksums.put(SETTINGS_FILE_NAME, digestHexStr(md));
     }
     catch (IOException | InvalidPreferencesFormatException e)
     {
       throw new HyperDataException("An error occurred while attempting to read database settings: " + getThrowableMessage(e), e);
+    }
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  private static Preferences importSettings(InputStream is) throws IOException, InvalidPreferencesFormatException
+  {
+    return XmlSupport.importPreferences(is, XML_FILES_CHARSET).node("org").node("hypernomicon").node("model");
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  public static FilePath settingsFilePath(FilePath rootPath) { return rootPath.resolve(DEFAULT_XML_PATH).resolve(SETTINGS_FILE_NAME); }
+
+  /**
+   * Reads the DBID saved in a database's settings file, without loading the database.
+   *
+   * @param rootPath the database's root folder
+   * @return the saved DBID, or an empty string if the settings file has none (a database whose
+   *         DBID has not been saved yet)
+   * @throws IOException if the settings file cannot be read or is not a valid settings file
+   */
+  public static String readSavedDbID(FilePath rootPath) throws IOException
+  {
+    try (InputStream is = Files.newInputStream(settingsFilePath(rootPath).toPath()))
+    {
+      return importSettings(is).get(PrefKey.DB_ID, "");
+    }
+    catch (InvalidPreferencesFormatException e)
+    {
+      throw new IOException(e);
     }
   }
 
@@ -2939,7 +2979,7 @@ public abstract class AbstractHyperDB
 
       ftsEnabledForCurDB = (app != null) && (app.prefs.node(PrefKey.FTS_DISABLED_DBS).getBoolean(dbID, false) == false);   // decide (and cache) FTS-enabled for this session from the live pref (a null App, e.g. in unit tests, leaves FTS off)
 
-      DatabaseRegistry.garbageCollect(dbID);   // hoisted out of the nullSwitch so stale indexes for other databases are cleaned up even when FTS is disabled for this one
+      garbageCollectDatabaseRegistry();   // hoisted out of the nullSwitch so stale indexes for other databases are cleaned up even when FTS is disabled for this one
 
       if (ftsEnabledOnThisComputer() == false)
       {

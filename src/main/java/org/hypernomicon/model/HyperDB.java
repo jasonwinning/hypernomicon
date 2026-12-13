@@ -98,6 +98,7 @@ public final class HyperDB extends AbstractHyperDB
 //---------------------------------------------------------------------------
 
   @Override protected void populateFilePathRegistry()          { registryAccessor.populate(rootFilePath); }
+  @Override protected void garbageCollectDatabaseRegistry()    { DatabaseRegistry.garbageCollect(dbID); }
   @Override protected FolderTreeWatcher getFolderTreeWatcher() { return folderTreeWatcher; }
   @Override public FullTextIndexer getFullTextIndexer()        { return ftsEnabledOnThisComputer() ? fullTextIndexer : null; }
 
@@ -147,7 +148,7 @@ public final class HyperDB extends AbstractHyperDB
 
     DatabaseSketch currentSketch = DatabaseSketch.compute(allRecords());
     FilePath indexDir = DatabaseRegistry.resolveIndexDir(dbID);
-    DatabaseSketch existingSketch = (indexDir == null) ? null : DatabaseSketch.readFrom(indexDir.resolve("sketch.json"));
+    DatabaseSketch existingSketch = (indexDir == null) ? null : DatabaseSketch.readFrom(indexDir.resolve(DatabaseSketch.FILE_NAME));
 
     if ((existingSketch != null) && currentSketch.isVerySimilarTo(existingSketch))
       promptMessage = "This database appears to have been moved or copied from:\n" + existingPath +
@@ -198,7 +199,7 @@ public final class HyperDB extends AbstractHyperDB
       if (sketch == null)
         sketch = DatabaseSketch.compute(allRecords());
 
-      sketch.writeTo(indexDir.resolve("sketch.json"));
+      sketch.writeTo(indexDir.resolve(DatabaseSketch.FILE_NAME));
     }
     catch (Exception e)
     {

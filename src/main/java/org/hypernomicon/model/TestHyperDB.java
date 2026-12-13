@@ -146,6 +146,8 @@ public final class TestHyperDB extends AbstractHyperDB
 
   @Override protected void populateFilePathRegistry() { registryAccessor.populateForTesting(rootFilePath); }
 
+  @Override protected void garbageCollectDatabaseRegistry() { }  // The registry in the real app data folder belongs to the user's own databases
+
   @Override public FilePath getRequestMessageFilePath (boolean useAppPrefs) { return FilePath.of(""); }
   @Override public FilePath getResponseMessageFilePath(boolean useAppPrefs) { return FilePath.of(""); }
   @Override public FilePath getLockFilePath           (boolean useAppPrefs) { return FilePath.of(""); }

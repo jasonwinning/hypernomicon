@@ -47,6 +47,12 @@ public final class DatabaseSketch
 
   private final EnumMap<RecordType, int[]> typeToIDArray;
 
+  /**
+   * The name of the file in a database's index folder that holds its sketch. Every load of the
+   * database rewrites it, so its last-modified time is the last time the database was opened.
+   */
+  public static final String FILE_NAME = "sketch.json";
+
   private static final double SIMILARITY_THRESHOLD = 0.8;
   private static final int CURRENT_SKETCH_FORMAT_VERSION = 1;
 
