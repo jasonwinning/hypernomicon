@@ -35,10 +35,15 @@ import static org.hypernomicon.fts.FileSearchability.*;
 import static org.hypernomicon.model.AbstractHyperDB.*;
 import static org.hypernomicon.util.TestContext.*;
 import static org.hypernomicon.util.TestUtil.*;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 import org.apache.lucene.search.Query;
+import org.apache.tika.metadata.Metadata;
+import org.apache.tika.metadata.TikaCoreProperties;
+
 import org.hypernomicon.fts.FullTextIndexer.*;
+import org.hypernomicon.fts.FullTextIndexer.SearchResult.PageMatch;
 import org.hypernomicon.model.TestHyperDB;
 import org.hypernomicon.model.searchKeys.SearchKeys;
 import org.hypernomicon.util.file.*;
@@ -68,9 +73,9 @@ class FullTextIndexerTest
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
-  private static final int SCHEMA_V1 = 1, SCHEMA_V2 = 2;
+  private static final int SCHEMA_V1 = 1, SCHEMA_V2 = 2,
 
-  private static final int ONENOTE_HEADER_LENGTH       = 1024,
+                           ONENOTE_HEADER_LENGTH       = 1024,
                            ONENOTE_HEADER_GUIDS_LENGTH = 64;   // The four GUIDs that open the header
 
   private static final String METADATA_FILENAME = "metadata.json",
@@ -136,9 +141,8 @@ class FullTextIndexerTest
    *  it (the section type GUID, any file GUID, a nil legacy version so that the parser takes
    *  its 2010-format tree walk, the .one format GUID, zeros for the rest), at the given length,
    *  followed by the two texts, one as ASCII and one as UTF-16LE. With the whole header, the
-   *  parser cannot read a structure from the zeroed header pointers, as it cannot from the
-   *  reserved bits of a real 2007 section, and falls back to a string dump of its own; with
-   *  the header cut short after its GUIDs, the parser throws. */
+   *  parser cannot read a structure from the zeroed header pointers and falls back to a string
+   *  dump of its own; with the header cut short after its GUIDs, the parser throws. */
   private static byte[] oneNoteSectionTheParserRejects(int headerLength, String asciiText, String utf16Text)
   {
     byte[] asciiBytes = asciiText.getBytes(StandardCharsets.US_ASCII),
@@ -159,6 +163,19 @@ class FullTextIndexerTest
        .put(utf16Bytes).put(new byte[4]);
 
     return buf.array();
+  }
+
+//---------------------------------------------------------------------------
+
+  /** Metadata holding the given warnings, as Tika's parsers record them. */
+  private static Metadata metadataWithWarnings(String... warnings)
+  {
+    Metadata metadata = new Metadata();
+
+    for (String warning : warnings)
+      metadata.add(TikaCoreProperties.TIKA_META_EXCEPTION_WARNING, warning);
+
+    return metadata;
   }
 
 //---------------------------------------------------------------------------
@@ -525,6 +542,20 @@ class FullTextIndexerTest
 
     assertTrue(found(indexer, "charlie", "notes.one"), "its one-word ASCII entry should be indexed too");
     assertTrue(indexer.isFileIndexed(FilePath.of(file)), "the section counts as indexed, not as failed");
+  }
+
+//---------------------------------------------------------------------------
+
+  @Test void oneNoteWarningsThatTextWasLeftOutAreRecognized()
+  {
+    assertTrue (FullTextIndexer.tikasOneNoteTextIsIncomplete(metadataWithWarnings("OneNote parse failed; falling back to legacy text dump")),
+                "a fallback to the parser's own string dump leaves one-word entries out");
+    assertTrue (FullTextIndexer.tikasOneNoteTextIsIncomplete(metadataWithWarnings("alpha bravo", "OneNote parse stopped early; output is partial")),
+                "a walk that stopped partway leaves the rest of the section out");
+    assertFalse(FullTextIndexer.tikasOneNoteTextIsIncomplete(metadataWithWarnings("alpha bravo")),
+                "another warning says nothing about the section's text");
+    assertFalse(FullTextIndexer.tikasOneNoteTextIsIncomplete(metadataWithWarnings()),
+                "a section read without warnings was read in full");
   }
 
 //---------------------------------------------------------------------------
@@ -1182,8 +1213,8 @@ class FullTextIndexerTest
 
     String content = indexer.getStoredContent("notes.one");
 
-    SearchResult.PageMatch sectionPassage = indexer.highlightResults("zulu", List.of(new SearchResult("notes.one", 0f, null, null)), 10_000).getFirst().pageMatches().getFirst(),
-                           textPassage    = indexer.highlightResults("zulu", List.of(new SearchResult("notes.txt", 0f, null, null)), 10_000).getFirst().pageMatches().getFirst();
+    PageMatch sectionPassage = indexer.highlightResults("zulu", List.of(new SearchResult("notes.one", 0f, null, null)), 10_000).getFirst().pageMatches().getFirst(),
+              textPassage    = indexer.highlightResults("zulu", List.of(new SearchResult("notes.txt", 0f, null, null)), 10_000).getFirst().pageMatches().getFirst();
 
     int start = sectionPassage.startOffset(), end = sectionPassage.endOffset();
 

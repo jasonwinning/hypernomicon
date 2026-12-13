@@ -208,9 +208,11 @@ public class FullTextIndexer
                               EMPTY_FILE_SUFFIX = " (empty file)",
 
                               // Ends each warning Tika's OneNote parser records when it gives up on a section's
-                              // structure and falls back to a string dump of its own
+                              // structure and falls back to a string dump of its own, and the warning it records
+                              // when its walk of the structure stops partway and it keeps the text read until then
 
-                              ONENOTE_STRING_DUMP_WARNING_ENDING = "falling back to legacy text dump";
+                              ONENOTE_STRING_DUMP_WARNING_ENDING    = "falling back to legacy text dump",
+                              ONENOTE_PARTIAL_OUTPUT_WARNING_ENDING = "output is partial";
 
   private static final Object TIKA_LOCK = new Object();
 
@@ -2344,8 +2346,8 @@ public class FullTextIndexer
       return null;
     }
 
-    if (fellBackToTikasOneNoteStringDump(metadata))
-      return scrapeOneNoteSection(filePath, "OneNote parser gave up on the structure of " + filePath);
+    if (tikasOneNoteTextIsIncomplete(metadata))
+      return scrapeOneNoteSection(filePath, "OneNote parser could not read the whole structure of " + filePath);
 
     return new ExtractionResult(text, null, 0);
   }
@@ -2354,26 +2356,26 @@ public class FullTextIndexer
 //---------------------------------------------------------------------------
 
   /**
-   * Whether Tika's OneNote parser gave up on a section's structure and fell back to a string
-   * dump of its own. Since Tika 4.1.0 it does that instead of throwing, and the warning it
-   * records is the only sign. Its dump keeps a run only when the run holds at least two
-   * words, so a one-word entry would be lost.
+   * Whether Tika's OneNote parser left text of a section out. It does so in two ways, and
+   * the warning it records is the only sign of either: it gives up on the section's structure
+   * and falls back to a string dump of its own, which keeps a run only when the run holds at
+   * least two words, so one-word entries are lost; or its walk of the structure stops partway
+   * and it keeps only the text read until then.
    */
-  private static boolean fellBackToTikasOneNoteStringDump(Metadata metadata)
+  static boolean tikasOneNoteTextIsIncomplete(Metadata metadata)
   {
     return Arrays.stream(metadata.getValues(TikaCoreProperties.TIKA_META_EXCEPTION_WARNING))
-                 .anyMatch(warning -> warning.endsWith(ONENOTE_STRING_DUMP_WARNING_ENDING));
+                 .anyMatch(warning -> warning.endsWith(ONENOTE_STRING_DUMP_WARNING_ENDING) ||
+                                      warning.endsWith(ONENOTE_PARTIAL_OUTPUT_WARNING_ENDING));
   }
 
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
   /**
-   * Tika's OneNote parser cannot read the structure of sections written by OneNote 2007,
-   * whose revision store predates the documented format (Tika issue TIKA-3194); it then
-   * falls back to a string dump of its own that drops one-word entries, or throws. The
-   * readable runs of such a section give the words of the notes, though not their order,
-   * so they are collected here in the parser's place; see {@link OneNoteStringScrape}.
+   * Indexes a OneNote section from the readable runs of its file, in place of the text
+   * Tika's parser could not give in full. The runs give the words of the notes, though not
+   * their order; see {@link OneNoteStringScrape}.
    *
    * @param whyScraped begins the log line saying that the section was indexed from its
    *                   strings, and names the file

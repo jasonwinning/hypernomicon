@@ -27,19 +27,18 @@ import org.hypernomicon.util.file.FilePath;
 //---------------------------------------------------------------------------
 
 /**
- * Recovers the text of a OneNote section that Tika's parser rejects, by collecting the
- * runs of readable characters in the file.
+ * Recovers the text of a OneNote section that Tika's parser cannot read in full, by
+ * collecting the runs of readable characters in the file. The indexer turns to it when the
+ * parser rejects a section, gives up on its structure, or stops partway through it.
  * <p>
- * Sections written by OneNote 2007 have the revision-store structure of later sections
- * but predate the format Microsoft documented, and the parser's tree walk rejects them at
- * the first object declaration whose reserved bits are set (Tika issue TIKA-3194, open
- * since 2020). Tika has a string scrape of its own, which it falls back to when it cannot
- * read a section's structure, but it keeps a run only when it holds at least two words,
- * and a 2007 section stores each paragraph as its own run, so a page of one-word entries
- * (a list of labels, say) would lose every one of them. Such a section stores plain-ASCII
- * paragraphs as 8-bit strings and the rest as UTF-16LE, so both are collected here. The
- * words of the notes are recovered; their order and structure are not, which is acceptable
- * for search. A few short runs that binary data happens to spell come along with them.
+ * Tika has a string scrape of its own, which it falls back to when it gives up on a
+ * section's structure, but it keeps a run only when it holds at least two words. A section
+ * written by OneNote 2007 stores each paragraph as its own run, plain-ASCII paragraphs as
+ * 8-bit strings and the rest as UTF-16LE, so in Tika's scrape a page of one-word entries (a
+ * list of labels, say) would lose every one of them; both kinds of run are collected here.
+ * The words of the notes are recovered; their order and structure are not, which is
+ * acceptable for search. A few short runs that binary data happens to spell come along with
+ * them.
  */
 final class OneNoteStringScrape
 {

@@ -35,9 +35,10 @@ import org.hypernomicon.util.file.FilePath;
 
 /**
  * Tests for {@link OneNoteStringScrape}, which collects the readable runs of a section
- * Tika's parser rejects. The files here are plain byte sequences, since the scrape reads
- * no structure: the tests pin which runs it keeps, that text stored in one encoding is
- * read once, that a repeated run is kept once, and what is kept of a hyperlink field.
+ * Tika's parser cannot read in full. The files here are plain byte sequences, since the
+ * scrape reads no structure: the tests pin which runs it keeps, that text stored in one
+ * encoding is read once, that a repeated run is kept once, and what is kept of a hyperlink
+ * field.
  */
 class OneNoteStringScrapeTest
 {

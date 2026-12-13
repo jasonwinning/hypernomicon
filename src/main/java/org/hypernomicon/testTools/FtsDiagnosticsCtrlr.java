@@ -35,6 +35,8 @@ import org.apache.lucene.search.Query;
 
 import org.hypernomicon.HyperTask.HyperThread;
 import org.hypernomicon.fts.FullTextIndexer;
+import org.hypernomicon.fts.FullTextIndexer.ExtractionResult;
+import org.hypernomicon.fts.FullTextIndexer.SearchResult.PageMatch;
 import org.hypernomicon.previewWindow.BrowserEngine;
 import org.hypernomicon.testTools.TestConsoleDlgCtrlr.TestConsoleTab;
 import org.hypernomicon.util.file.FilePath;
@@ -305,7 +307,7 @@ public class FtsDiagnosticsCtrlr implements TestConsoleTab
         // Get pdf.js extraction
 
         FilePath pdfPath = ftsDiagConvertedPath != null ? ftsDiagConvertedPath : filePath;
-        FullTextIndexer.ExtractionResult pdfExtraction = null;
+        ExtractionResult pdfExtraction = null;
 
         String mime = getMediaType(filePath).toString();
 
@@ -345,12 +347,12 @@ public class FtsDiagnosticsCtrlr implements TestConsoleTab
 
         // Search Tika text
 
-        List<FullTextIndexer.SearchResult.PageMatch> tikaMatches =
+        List<PageMatch> tikaMatches =
           (tikaText != null) ? FullTextIndexer.searchExtractedText(tikaText, null, query) : List.of();
 
         // Search pdf.js text
 
-        List<FullTextIndexer.SearchResult.PageMatch> pdfMatches =
+        List<PageMatch> pdfMatches =
           ((pdfExtraction != null) && (pdfExtraction.text() != null))
             ? FullTextIndexer.searchExtractedText(pdfExtraction.text(), pdfPageOffsets, query) : List.of();
 
@@ -360,7 +362,7 @@ public class FtsDiagnosticsCtrlr implements TestConsoleTab
 
         for (int ndx = 0; ndx < tikaMatches.size(); ndx++)
         {
-          FullTextIndexer.SearchResult.PageMatch tm = tikaMatches.get(ndx);
+          PageMatch tm = tikaMatches.get(ndx);
 
           int tikaAbsOffset = tm.startOffset();
           if ((tm.hitRanges() != null) && (tm.hitRanges().isEmpty() == false))

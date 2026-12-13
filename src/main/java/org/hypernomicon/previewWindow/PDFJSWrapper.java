@@ -568,20 +568,11 @@ final class PDFJSWrapper
       String level = msg.level().toString(),
              text  = msg.message();
 
+      // pdf.js reports its warnings through console.warn. They are left out: parseDestDictionary
+      // alone warns once per malformed outline or link entry and can dominate a debug log.
+
       if (level.contains("WARNING"))
         return;
-
-      if (level.contains("LOG"))
-      {
-        // pdf.js emits its warnings via console.log with a "Warning:" prefix, so they arrive
-        // at LOG level. parseDestDictionary fires per malformed outline/link entry and can
-        // dominate a debug log (observed at ~95% of the log during a large indexing run).
-
-        String textLower = text.toLowerCase();
-
-        if (textLower.contains("unrecognized link type") || textLower.contains("parsedestdictionary"))
-          return;
-      }
 
       System.out.println("JS " + level + ": " + text);
     });
