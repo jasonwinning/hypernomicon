@@ -193,7 +193,7 @@ public class AutoCompleteCBHelper
       {
         HyperCB.select((ComboBox<HyperTableCell>)cb, actualTypedMatch);
       }
-      else
+      else if (ndxOfValueShowing(cb, cb.getEditor().getText()) < 0)  // Otherwise the editor shows the value, and there is nothing to look up
       {
         String str = convertToEnglishChars(cb.getEditor().getText()).strip().toLowerCase();
 
@@ -224,6 +224,30 @@ public class AutoCompleteCBHelper
     {
       listenForActionEvents = true;
     }
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /**
+   * The position of the combo box's value among its choices, if the value is one of them and shows the given
+   * text; otherwise -1.
+   * <p>
+   * A combo box finds a choice by the text it shows in three places: when the popup list is scrolled to the
+   * editor's text ({@link #scrollToValue}), when Enter is pressed, and when the editor's text is made the
+   * value again, which the combo box does whenever it loses the focus ({@code HyperCB}'s converter). Taking
+   * the first choice that shows the text is wrong when the text is the value's own. Another choice can show
+   * the same text and come first, as a person record does for an author who is only a name, so the value
+   * would change although nothing was typed. On Enter, the value's own choice can also fail to be found, as
+   * when its text has a letter that {@code convertToEnglishChars} changes, and the text is then handled as
+   * if it matched no choice. So each of the three takes the value's own choice where there is one.
+   */
+  static int ndxOfValueShowing(ComboBox<? extends HyperTableCell> cb, String text)
+  {
+    List<? extends HyperTableCell> items = cb.getItems();
+    HyperTableCell value = cb.getValue();
+
+    return ((items != null) && text.equals(HyperTableCell.getCellText(value))) ? items.indexOf(value) : -1;
   }
 
 //---------------------------------------------------------------------------
@@ -558,7 +582,9 @@ public class AutoCompleteCBHelper
 
     if (editorText.isBlank()) return false;
 
-    for (int ndx = 0; ndx < items.size(); ndx++)
+    // Selecting a row makes its choice the value, so when the editor shows the value, the search starts at the value's own row
+
+    for (int ndx = Math.max(ndxOfValueShowing(cb, editorText), 0); ndx < items.size(); ndx++)
     {
       String cellText = HyperTableCell.getCellText(items.get(ndx));
 

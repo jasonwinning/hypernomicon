@@ -92,6 +92,12 @@ public class RecordByTypePopulator extends RecordPopulator
       return choices;
 
     RecordType recordType = rowToRecordType.get(row);
+
+    // Choices of the record type that are not records were added with addEntry, as an author who is only a name is.
+    // The database has no record to list them from again, so they are carried over the rebuild.
+
+    List<HyperTableCell> addedChoices = choices.stream().filter(choice -> (HyperTableCell.getCellID(choice) < 1) && (HyperTableCell.getCellType(choice) == recordType)).toList();
+
     choices.clear();
 
     if ((recordType == hdtNone) || db.isOffline())
@@ -101,6 +107,8 @@ public class RecordByTypePopulator extends RecordPopulator
     }
 
     populateRecordCells(choices, db.records(recordType).keyIterable(), recordType);
+
+    addedChoices.forEach(choice -> addEntryToList(choices, choice));
 
     rowToChanged.put(row, false);
     return choices;

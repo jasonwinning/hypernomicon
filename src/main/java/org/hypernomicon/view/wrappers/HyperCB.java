@@ -160,6 +160,11 @@ public class HyperCB implements CommitableWrapper
 
       @Override public HyperTableCell fromString(String string)
       {
+        int valueNdx = AutoCompleteCBHelper.ndxOfValueShowing(cb, string);
+
+        if (valueNdx >= 0)
+          return cb.getItems().get(valueNdx);
+
         HyperTableCell cell = nullSwitch(cb.getItems(), null, items -> findFirst(items, htc -> string.equals(HyperTableCell.getCellText(htc))));
         return cell == null ? new GenericNonRecordHTC(string, populator.getRecordType(row)) : cell;
       }
