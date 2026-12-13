@@ -143,7 +143,7 @@ public final class AuthorStandalone extends Author implements Cloneable
   {
     return iterableToStream(objGroups).map(objGroup -> new AuthorStandalone
     (
-      new PersonName(objGroup.getPrimaryStr()),
+      objGroup.getPrimaryName(),
       objGroup.getPrimary(),
       Roles.of(objGroup),
       objGroup.getValue(tagInFileName).ternary)

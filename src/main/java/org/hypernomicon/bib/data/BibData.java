@@ -29,7 +29,6 @@ import org.hypernomicon.model.authors.Author.AuthorType;
 import org.hypernomicon.model.authors.Author.Roles;
 import org.hypernomicon.model.authors.AuthorStandalone;
 import org.hypernomicon.model.items.BibliographicDate;
-import org.hypernomicon.model.items.PersonName;
 import org.hypernomicon.model.records.*;
 import org.hypernomicon.model.records.SimpleRecordTypes.HDT_WorkType;
 import org.hypernomicon.model.records.SimpleRecordTypes.WorkTypeEnum;
@@ -336,7 +335,7 @@ public abstract class BibData
 
   public void setAllAuthorsFromTable(Iterable<ObjectGroup> authGroups)
   {
-    setAllAuthors(streamToIterable(iterableToStream(authGroups).map(authGroup -> new AuthorStandalone(new PersonName(authGroup.getPrimaryStr()),
+    setAllAuthors(streamToIterable(iterableToStream(authGroups).map(authGroup -> new AuthorStandalone(authGroup.getPrimaryName(),
                                                                                                       authGroup.getPrimary(),
                                                                                                       Roles.of(authGroup)))));
   }

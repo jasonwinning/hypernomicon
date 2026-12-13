@@ -96,12 +96,20 @@ class WorkAuthorsTest
 
   /**
    * The group an author table row gives for an author without a person record, as a plain author
-   * with "in file name" unset
+   * with "in file name" unset: for text typed into the row
    */
-  private static ObjectGroup rowGroup(String text)
-  {
-    ObjectGroup group = new ObjectGroup(text);
+  private static ObjectGroup rowGroup(String text) { return withPlainAuthorValues(new ObjectGroup(text)); }
 
+  /**
+   * The group an author table row gives for an author without a person record, as a plain author
+   * with "in file name" unset: for a row that shows the name the table was loaded with
+   */
+  private static ObjectGroup rowGroup(PersonName name) { return withPlainAuthorValues(new ObjectGroup(name)); }
+
+//---------------------------------------------------------------------------
+
+  private static ObjectGroup withPlainAuthorValues(ObjectGroup group)
+  {
     group.addNestedEntry(tagEditor    , new NestedValue(hdcBoolean));
     group.addNestedEntry(tagTranslator, new NestedValue(hdcBoolean));
     group.addNestedEntry(tagInFileName, new NestedValue(hdcTernary));
@@ -181,6 +189,39 @@ class WorkAuthorsTest
 
     assertEquals(Roles.EDITOR, author.getRoles());
     assertEquals(Ternary.True, author.getInFileName());
+  }
+
+//---------------------------------------------------------------------------
+
+  /**
+   * When one row changes, so that the work's authors are rebuilt from the rows, an author whose row
+   * shows the name it was loaded with keeps that name as it is, where reading the row's text as a
+   * typed name would divide or recase it.
+   */
+  @Test
+  void loadedNamesAreKeptWhenAnotherRowChanges()
+  {
+    HDT_Work work = db.createNewBlankRecord(hdtWork);
+
+    PersonName organization = new PersonName(""       , "Alpha Bravo Institute"),
+               capitals     = new PersonName("CHARLIE", "DELTA"                );
+
+    work.getAuthors().add(new RecordAuthor(work, organization, Roles.AUTHOR, Ternary.Unset));
+    work.getAuthors().add(new RecordAuthor(work, capitals    , Roles.AUTHOR, Ternary.Unset));
+
+    ObjectGroup changedRow = rowGroup(capitals);
+    changedRow.getValue(tagEditor).bool = true;
+
+    work.setAuthors(List.of(rowGroup(organization), changedRow));
+
+    List<RecordAuthor> authors = work.getAuthors().stream().toList();
+
+    assertEquals(Roles.EDITOR, authors.get(1).getRoles(), "The changed row should have been saved");
+
+    assertEquals(""                     , authors.get(0).getName().getFirst());
+    assertEquals("Alpha Bravo Institute", authors.get(0).getName().getLast ());
+    assertEquals("CHARLIE"              , authors.get(1).getName().getFirst());
+    assertEquals("DELTA"                , authors.get(1).getName().getLast ());
   }
 
 //---------------------------------------------------------------------------

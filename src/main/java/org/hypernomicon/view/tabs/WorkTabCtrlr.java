@@ -178,14 +178,14 @@ public class WorkTabCtrlr extends HyperTab<HDT_Work, HDT_Work>
       {
         if (ui.cantSaveRecord()) return;
 
-        String text = row.getText(1);
+        PersonName name = PersonNameHTC.nameOf(row.getCell(1));
 
         Ternary isInFileName = Ternary.Unset;
-        RecordAuthor author = curWork.getAuthors().getAuthor(new PersonName(text));
+        RecordAuthor author = curWork.getAuthors().getAuthor(name);
         if (author != null)
           isInFileName = author.getInFileName();
 
-        NewPersonDlgCtrlr npdc = new NewPersonDlgCtrlr(true, text, author);
+        NewPersonDlgCtrlr npdc = new NewPersonDlgCtrlr(true, name, author);
 
         if (npdc.showModal())
         {
@@ -746,12 +746,7 @@ public class WorkTabCtrlr extends HyperTab<HDT_Work, HDT_Work>
       HDT_Person authorRecord = author.getPerson();
 
       if (authorRecord == null)
-      {
-        Populator pop = htAuthors.getPopulator(1);
-        pop.populate(false);
-        pop.addEntry(author.nameLastFirst());
-        row.setCellValue(1, author.nameLastFirst(), hdtPerson);
-      }
+        htAuthors.setAuthorNameCell(row, 1, author.getName());
       else
         row.setCellValue(1, authorRecord);
 

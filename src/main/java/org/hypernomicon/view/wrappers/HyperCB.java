@@ -417,17 +417,17 @@ public class HyperCB implements CommitableWrapper
     {
       case hdtPerson :
 
-        HDT_Person otherPerson = HDT_Person.lookUpByName(new PersonName(cb.getEditor().getText()));
+        PersonName name = new PersonName(cb.getEditor().getText());
+        HDT_Person otherPerson = HDT_Person.lookUpByName(name);
 
         if (otherPerson != null)
           for (HyperTableCell cell : cb.getItems())
             if (cell.getID() == otherPerson.getID())
               return cell;
 
-        String text = cb.getEditor().getText();
         HDT_Work work = workSupplier == null ? null : workSupplier.get();
 
-        NewPersonDlgCtrlr npdc = new NewPersonDlgCtrlr(table == null, text, new RecordAuthor(work, new PersonName(text), Roles.AUTHOR, Ternary.Unset));
+        NewPersonDlgCtrlr npdc = new NewPersonDlgCtrlr(table == null, name, new RecordAuthor(work, name, Roles.AUTHOR, Ternary.Unset));
 
         if (npdc.showModal())
         {
@@ -446,8 +446,7 @@ public class HyperCB implements CommitableWrapper
           }
           else
           {
-            pop.populate(row, false);
-            row.setCellValue(colNdx, pop.addEntry(row, npdc.getName().getLastFirst()));
+            table.setAuthorNameCell(row, colNdx, npdc.getName());
 
             table.cancelEditing(); // For some reason in this case the keystroke event from earlier causes
           }                        // the table to enter edit mode again

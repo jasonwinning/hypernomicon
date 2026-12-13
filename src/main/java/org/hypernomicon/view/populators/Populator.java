@@ -117,6 +117,9 @@ public abstract class Populator
   public HyperTableCell addEntry(HyperTableRow row, int id, String text) { internalErrorPopup(90129); return null; }
 
   @SuppressWarnings("unused")
+  public HyperTableCell addEntry(HyperTableRow row, HyperTableCell cell) { internalErrorPopup(58316); return null; }
+
+  @SuppressWarnings("unused")
   public CellValueType getValueType(HyperTableRow row)                   { return getValueType(); }
 
   public final List<? extends HyperTableCell> populate(boolean force)  { return populate(dummyRow, force); }

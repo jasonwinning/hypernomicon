@@ -36,9 +36,10 @@ import org.hypernomicon.util.SplitString;
  * There are four levels, each with its own purpose. The first three are successively looser: names
  * that are the same at one of them are the same at the next.
  * <ol>
- *   <li><b>Exactly as written</b>: the parts compared as strings ({@link #getFirst()},
- *       {@link #getLast()}, {@link #getLastFirst()}). For telling whether a name was changed at all,
- *       as {@code AuthorStandalone.equals} and {@code RecordAuthor.equalsObjGroup} do.</li>
+ *   <li><b>Exactly as written</b>: the parts compared as strings ({@link #sameAsWritten},
+ *       {@link #getFirst()}, {@link #getLast()}, {@link #getLastFirst()}). For telling whether a name
+ *       was changed at all, as {@code AuthorStandalone.equals} and {@code RecordAuthor.equalsObjGroup}
+ *       do.</li>
  *   <li><b>Equal, ignoring case</b>: {@link #equals}, {@link #hashCode} and the natural order
  *       ({@link #compareTo}) all go through {@link #getSortKey()}: the last part, then the first, in
  *       lower case. A name with only one part has that part as its whole key, so it equals the same
@@ -205,6 +206,8 @@ public final class PersonName implements Comparable<PersonName>, Cloneable
   public String getSingle()       { return getLast().length() > 0 ? getLast() : getFirst(); }
   public PersonName toEngChar()   { return new PersonName(convertToEnglishChars(first), convertToEnglishChars(last)); }
   public String getSortKey()      { return (last.isEmpty() || first.isEmpty() ? (last + first) : (last + '\u0000' + first)).toLowerCase(Locale.ROOT); }
+
+  public boolean sameAsWritten(PersonName other) { return first.equals(other.first) && last.equals(other.last); }
 
   @Override public PersonName clone()
   { try { return (PersonName) super.clone(); } catch (CloneNotSupportedException e) { throw newAssertionError(e); }}

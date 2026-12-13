@@ -152,7 +152,27 @@ public class ComboBoxCell extends CursorAwareCell<HyperTableRow, HyperTableCell>
     if (hcb.getTypedMatch() != null)
       newValue = hcb.getTypedMatch();
 
-    row.setCellValue(getTableView().getColumns().indexOf(getTableColumn()), newValue);
+    int colNdx = getTableView().getColumns().indexOf(getTableColumn());
+
+    row.setCellValue(colNdx, valueToCommit(row.getCell(colNdx), newValue));
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /**
+   * The value to store in a cell when its editor commits a value. The editor finds its value among
+   * the choices by the text they show, and choices that differ can show the same text, as two authors
+   * who are only names can. So a value that shows the cell's own text, with the cell's own ID and
+   * type, is the cell's own value.
+   */
+  static HyperTableCell valueToCommit(HyperTableCell curValue, HyperTableCell newValue)
+  {
+    boolean sameAsShown = (HyperTableCell.getCellID  (newValue) == HyperTableCell.getCellID  (curValue)) &&
+                          (HyperTableCell.getCellType(newValue) == HyperTableCell.getCellType(curValue)) &&
+                           HyperTableCell.getCellText(newValue).equals(HyperTableCell.getCellText(curValue));
+
+    return sameAsShown ? curValue : newValue;
   }
 
 //---------------------------------------------------------------------------

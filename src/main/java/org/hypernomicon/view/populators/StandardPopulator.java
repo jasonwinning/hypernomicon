@@ -81,6 +81,7 @@ public class StandardPopulator extends Populator
   @Override public HyperTableCell match(HyperTableRow row, HyperTableCell cell)              { return rtp.match(dummyRow, cell); }
   @Override public HyperTableCell getChoiceByID(HyperTableRow row, int id)                   { return rtp.getChoiceByID(id); }
   @Override public HyperTableCell addEntry(HyperTableRow row, int id, String text)           { return rtp.addEntry(id, text); }
+  @Override public HyperTableCell addEntry(HyperTableRow row, HyperTableCell cell)           { return rtp.addEntry(dummyRow, cell); }
 
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------

@@ -106,9 +106,9 @@ public class NewPersonDlgCtrlr extends ModalDialog
    *                   author without creating a person record (disabled when the work is null), and, when merging,
    *                   lets the dialog link the person record to the author's entry if it is already saved in the work.
    */
-  public NewPersonDlgCtrlr(boolean mustCreate, String name, RecordAuthor origAuthor)
+  public NewPersonDlgCtrlr(boolean mustCreate, PersonName name, RecordAuthor origAuthor)
   {
-    this("Add a New Person to the Database", mustCreate, new PersonName(Objects.requireNonNull(name)), null, origAuthor, List.of());
+    this("Add a New Person to the Database", mustCreate, name, null, origAuthor, List.of());
   }
 
   /**

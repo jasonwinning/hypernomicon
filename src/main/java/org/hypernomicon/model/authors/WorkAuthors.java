@@ -232,7 +232,7 @@ public class WorkAuthors extends RecordAuthors
         new RecordAuthor
         (
           work,
-          new PersonName(objGroup.getPrimaryStr()),
+          objGroup.getPrimaryName(),
           Roles.of(objGroup),
           objGroup.getValue(tagInFileName).ternary
         ));
@@ -245,7 +245,7 @@ public class WorkAuthors extends RecordAuthors
   {
     if (objGroup.getValue(tag) != null) return;
 
-    RecordAuthor author = getAuthor(new PersonName(objGroup.getPrimaryStr()));
+    RecordAuthor author = getAuthor(objGroup.getPrimaryName());
     if (author == null) return;
 
     NestedValue val = new NestedValue(db.getNestedSchema(rtAuthorOfWork, tag).category());

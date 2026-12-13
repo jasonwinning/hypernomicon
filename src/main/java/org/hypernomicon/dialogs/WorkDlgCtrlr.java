@@ -65,8 +65,7 @@ import org.hypernomicon.model.relations.ObjectGroup;
 import org.hypernomicon.previewWindow.DialogPreviewHost;
 import org.hypernomicon.util.file.FilePath;
 import org.hypernomicon.util.http.AsyncHttpClient;
-import org.hypernomicon.view.cellValues.GenericNonRecordHTC;
-import org.hypernomicon.view.cellValues.HyperTableCell;
+import org.hypernomicon.view.cellValues.*;
 import org.hypernomicon.view.controls.CollapsibleSplitPane;
 import org.hypernomicon.view.populators.StandardPopulator;
 import org.hypernomicon.view.wrappers.*;
@@ -232,21 +231,25 @@ public class WorkDlgCtrlr extends ModalDialog
     for (HyperTableRow origRow : ui.workHyperTab().htAuthors.dataRows())
     {
       int authID = origRow.getID(1);
-      String authName = origRow.getText(1);
       Ternary isInFileName = Ternary.Unset;
+      HyperTableRow newRow = htAuthors.newDataRow();
 
       if (authID > 0)
+      {
         isInFileName = curWork.personIsInFileName(origRow.getRecord());
+        newRow.setCellValue(0, authID, origRow.getText(1), hdtPerson);
+      }
       else
       {
-        htAuthors.getPopulator(0).addEntry(authName);
-        RecordAuthor auth = curWork.getAuthors().getAuthor(new PersonName(authName));
+        PersonName name = PersonNameHTC.nameOf(origRow.getCell(1));
+
+        RecordAuthor auth = curWork.getAuthors().getAuthor(name);
         if (auth != null)
           isInFileName = auth.getInFileName();
+
+        htAuthors.setAuthorNameCell(newRow, 0, name);
       }
 
-      HyperTableRow newRow = htAuthors.newDataRow();
-      newRow.setCellValue(0, authID, authName, hdtPerson);
       newRow.setCheckboxValue(1, authID > 0);
 
       boolean boolVal;
@@ -586,20 +589,20 @@ public class WorkDlgCtrlr extends ModalDialog
 
       // Now show the New Person Dialog, which checks for duplicates
 
-      String text = row.getText(0);
+      PersonName name = PersonNameHTC.nameOf(row.getCell(0));
 
       RecordAuthor author = null;
       HDT_Work work = workSupplier.get();
 
       if (work != null)
       {
-        author = work.getAuthors().getAuthor(new PersonName(text));
+        author = work.getAuthors().getAuthor(name);
 
         if (author == null)
-          author = new RecordAuthor(work, new PersonName(text), Roles.AUTHOR, Ternary.Unset);
+          author = new RecordAuthor(work, name, Roles.AUTHOR, Ternary.Unset);
       }
 
-      NewPersonDlgCtrlr npdc = new NewPersonDlgCtrlr(true, text, author);
+      NewPersonDlgCtrlr npdc = new NewPersonDlgCtrlr(true, name, author);
 
       if (npdc.showModal())
       {
@@ -1166,12 +1169,7 @@ public class WorkDlgCtrlr extends ModalDialog
       row.setCheckboxValue(1, true);
     }
     else
-    {
-      String authorStr = name.getLastFirst();
-
-      htAuthors.getPopulator(0).addEntry(authorStr);
-      row.setCellValue(0, authorStr, hdtPerson);
-    }
+      htAuthors.setAuthorNameCell(row, 0, name);
 
     int addend = hasShowInFileCol ? 1 : 0;
 

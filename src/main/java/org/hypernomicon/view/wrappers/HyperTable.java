@@ -44,8 +44,7 @@ import org.hypernomicon.model.records.*;
 import org.hypernomicon.model.relations.NestedValue;
 import org.hypernomicon.model.relations.ObjectGroup;
 import org.hypernomicon.model.relations.RelationSet.RelationType;
-import org.hypernomicon.view.cellValues.GenericNonRecordHTC;
-import org.hypernomicon.view.cellValues.HyperTableCell;
+import org.hypernomicon.view.cellValues.*;
 import org.hypernomicon.view.populators.*;
 import org.hypernomicon.view.tableCells.ButtonCell.ButtonAction;
 import org.hypernomicon.view.tableCells.ButtonCell.ButtonUpdateHandler;
@@ -832,6 +831,22 @@ public class HyperTable extends HasRightClickableRows<HyperTableRow>
 //---------------------------------------------------------------------------
 
   /**
+   * Shows an author who is only a name in a cell of an author column. The cell holds the name itself
+   * ({@link PersonNameHTC}), so for as long as the row has that cell, the row gives back the name as
+   * it is ({@link #getAuthorGroups}, {@link PersonNameHTC#nameOf}), however the parser for typed names
+   * would divide or recase the cell's text.
+   */
+  public void setAuthorNameCell(HyperTableRow row, int colNdx, PersonName name)
+  {
+    Populator pop = getPopulator(colNdx);
+    pop.populate(row, false);
+    row.setCellValue(colNdx, pop.addEntry(row, new PersonNameHTC(name)));
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /**
    * Saves data for 2 columns: An object column and a nested item column.
    * Nothing if saved if saving the objects will result in a cycle; in that case,
    * it shows an error popup and returns false.
@@ -877,7 +892,7 @@ public class HyperTable extends HasRightClickableRows<HyperTableRow>
       if (id < 1)
       {
         obj = null;
-        group = new ObjectGroup(row.getText(objColNdx));
+        group = row.getCell(objColNdx) instanceof PersonNameHTC nameCell ? new ObjectGroup(nameCell.getName()) : new ObjectGroup(row.getText(objColNdx));
       }
       else
       {
@@ -912,7 +927,7 @@ public class HyperTable extends HasRightClickableRows<HyperTableRow>
             {
               if (tag == tagInFileName)
               {
-                RecordAuthor author = ((HDT_Work) subj).getAuthors().getAuthor(new PersonName(group.getPrimaryStr()));
+                RecordAuthor author = ((HDT_Work) subj).getAuthors().getAuthor(group.getPrimaryName());
                 if (author != null)
                   val.ternary = author.getInFileName();
               }

@@ -198,4 +198,12 @@ public class RecordByTypePopulator extends RecordPopulator
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
+  @Override public HyperTableCell addEntry(HyperTableRow row, HyperTableCell cell)
+  {
+    return addEntryToList(rowToChoices.computeIfAbsent(row, _ -> new ArrayList<>()), cell);
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
 }

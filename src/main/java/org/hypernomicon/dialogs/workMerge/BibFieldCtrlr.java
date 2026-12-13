@@ -47,7 +47,6 @@ import org.hypernomicon.model.records.HDT_Work;
 import org.hypernomicon.model.records.SimpleRecordTypes.HDT_WorkType;
 import org.hypernomicon.model.relations.ObjectGroup;
 import org.hypernomicon.view.cellValues.HyperTableCell;
-import org.hypernomicon.view.populators.Populator;
 import org.hypernomicon.view.populators.StandardPopulator;
 import org.hypernomicon.view.wrappers.*;
 
@@ -303,12 +302,7 @@ public abstract class BibFieldCtrlr
           HDT_Person authorRecord = author.getPerson();
 
           if (authorRecord == null)
-          {
-            Populator pop = htAuthors.getPopulator(0);
-            pop.populate(false);
-            pop.addEntry(author.nameLastFirst());
-            row.setCellValue(0, author.nameLastFirst(), hdtPerson);
-          }
+            htAuthors.setAuthorNameCell(row, 0, author.getName());
           else
           {
             row.setCellValue(0, authorRecord);

@@ -25,6 +25,7 @@ import java.util.stream.Stream;
 import static org.hypernomicon.util.StringUtil.*;
 
 import org.hypernomicon.model.Tag;
+import org.hypernomicon.model.items.PersonName;
 import org.hypernomicon.model.records.HDT_Record;
 
 //---------------------------------------------------------------------------
@@ -37,12 +38,14 @@ public final class ObjectGroup
 
   private final HDT_Record primary;
   private final String primaryStr;
+  private final PersonName primaryName;
   private final Map<Tag, NestedValue> map = new EnumMap<>(Tag.class);
 
 //---------------------------------------------------------------------------
 
-  public ObjectGroup(HDT_Record primary) { this.primary = primary; primaryStr = null;       }
-  public ObjectGroup(String primaryStr)  { primary = null;    this.primaryStr = primaryStr; }
+  public ObjectGroup(HDT_Record primary) { this.primary = primary; primaryStr = null;                primaryName = null; }
+  public ObjectGroup(String primaryStr)  { primary = null;         this.primaryStr = primaryStr;     primaryName = null; }
+  public ObjectGroup(PersonName name)    { primary = null;         primaryStr = name.getLastFirst(); primaryName = name; }
 
 //---------------------------------------------------------------------------
 
@@ -52,6 +55,12 @@ public final class ObjectGroup
   public <HDT_T extends HDT_Record> HDT_T getPrimary() { return (HDT_T)primary; }
   public String getPrimaryStr()                        { return primaryStr; }
   public NestedValue getValue(Tag tag)                 { return map.get(tag); }
+
+  /**
+   * The name of an author given by name rather than by a person record: the name the group was made
+   * with, as it is, or for a group made from text, the text read as a typed name.
+   */
+  public PersonName getPrimaryName() { return primaryName == null ? new PersonName(primaryStr) : primaryName; }
 
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
@@ -94,6 +103,7 @@ public final class ObjectGroup
 
     if (primary != other.primary) return false;
     if (safeStr(primaryStr).equals(safeStr(other.primaryStr)) == false) return false;
+    if (sameParts(primaryName, other.primaryName) == false) return false;
 
     return Stream.concat(map.keySet().stream(), other.map.keySet().stream())
                  .distinct()
@@ -107,6 +117,21 @@ public final class ObjectGroup
       :
         (value1.equals(value2) || ((value2 == null) && value1.isEmpty()));
     });
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /**
+   * Whether two names, either of which may be null, have the same parts exactly as written
+   * ({@link PersonName#equals} ignores case)
+   */
+  private static boolean sameParts(PersonName name1, PersonName name2)
+  {
+    if ((name1 == null) || (name2 == null))
+      return name1 == name2;
+
+    return name1.sameAsWritten(name2);
   }
 
 //---------------------------------------------------------------------------
