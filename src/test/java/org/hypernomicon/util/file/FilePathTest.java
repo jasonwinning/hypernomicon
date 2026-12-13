@@ -22,6 +22,8 @@ import org.hypernomicon.model.TestHyperDB;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -530,6 +532,36 @@ class FilePathTest
 
     assertTrue(retried.get(), "The rename should have reached its retry loop.");
     assertTrue(elapsedMillis < 5_000, "The interrupt should end the retry loop at once, but it took " + elapsedMillis + " ms.");
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  // -------------------------------------------------------------------------
+  // newOutputStreamForcedToDisk
+  // -------------------------------------------------------------------------
+
+  /**
+   * The stream replaces a longer file's content exactly, and closing it a second time is
+   * harmless: the nested streams of an atomic save close it once through the wrapper that
+   * computes the checksum and once directly. Here the explicit close is the first and the
+   * try-with-resources the second.
+   */
+  @Test
+  void newOutputStreamForcedToDisk_replacesContentAndClosesTwice() throws IOException
+  {
+    FilePath file = tempFilePath("forced.txt");
+
+    Files.writeString(file.toPath(), "previous content, longer than the new");
+
+    try (OutputStream os = file.newOutputStreamForcedToDisk())
+    {
+      os.write("new".getBytes(StandardCharsets.UTF_8));
+      os.write('!');
+      os.close();
+    }
+
+    assertEquals("new!", Files.readString(file.toPath()));
   }
 
 //---------------------------------------------------------------------------

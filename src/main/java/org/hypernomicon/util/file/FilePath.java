@@ -34,8 +34,7 @@ import static org.hypernomicon.util.file.deletion.FileDeletion.DeletionResult.*;
 import java.io.*;
 import java.net.MalformedURLException;
 import java.net.URI;
-import java.nio.channels.FileChannel;
-import java.nio.channels.FileLock;
+import java.nio.channels.*;
 import java.nio.charset.Charset;
 import java.nio.file.*;
 import java.nio.file.attribute.BasicFileAttributes;
@@ -740,6 +739,9 @@ public class FilePath implements Comparable<FilePath>
    * as a sync-state signal, which otherwise causes the rename to fail with
    * {@code ERROR_ACCESS_DENIED}.
    * <p>
+   * This file should have been written with {@link #newOutputStreamForcedToDisk()}, so that a
+   * power loss or system crash after the rename cannot leave the destination without its content.
+   * <p>
    * The caller is responsible for deleting this file if this method throws.
    *
    * @param destFilePath the destination path to replace
@@ -821,13 +823,52 @@ public class FilePath implements Comparable<FilePath>
 //---------------------------------------------------------------------------
 
   /**
+   * Opens this file for writing, creating it or truncating it, and returns a stream whose
+   * {@code close()} forces everything written to the storage device before it closes the file.
+   * Closing the stream more than once is harmless.
+   * <p>
+   * A file that is about to be renamed over another one must be written this way. Otherwise,
+   * after a power loss or system crash, the file system can have recorded the rename on disk but
+   * not the data, leaving the destination the right size but full of zero bytes, with its
+   * previous version already gone.
+   *
+   * @return the stream
+   * @throws IOException if the file cannot be opened
+   */
+  @SuppressWarnings("resource")  // the returned stream owns the channel and closes it
+  public OutputStream newOutputStreamForcedToDisk() throws IOException
+  {
+    FileChannel channel = FileChannel.open(toPath(), StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE);
+
+    return new FilterOutputStream(Channels.newOutputStream(channel))
+    {
+      @Override public void write(byte[] bytes, int offset, int length) throws IOException { out.write(bytes, offset, length); }
+
+      @Override public void close() throws IOException
+      {
+        if (channel.isOpen() == false) return;
+
+        try (channel)
+        {
+          channel.force(true);
+        }
+      }
+    };
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /**
    * Saves the content of the given {@code CharSequence} to this file atomically and returns
    * the MD5 checksum of the content.
    * <p>
-   * The content is written to a sibling {@code .tmp} file first. After a successful write, the
-   * temp file is moved to this path using an atomic rename where supported, with a non-atomic
-   * replace-existing fallback. Writing to a temp file prevents cloud sync clients (e.g. OneDrive,
-   * Dropbox) from ever seeing a partial file. The MD5 checksum is calculated while writing.
+   * The content is written to a sibling {@code .tmp} file first and forced to the storage device.
+   * After a successful write, the temp file is moved to this path using an atomic rename where
+   * supported, with a non-atomic replace-existing fallback. Writing to a temp file prevents cloud
+   * sync clients (e.g. OneDrive, Dropbox) from ever seeing a partial file, and forcing it before
+   * the rename keeps a power loss or system crash from leaving this file without its content (see
+   * {@link #newOutputStreamForcedToDisk()}). The MD5 checksum is calculated while writing.
    *
    * @param charSequence the {@code CharSequence} containing the content to be saved
    * @param encoding the character set to use when writing
@@ -863,7 +904,7 @@ public class FilePath implements Comparable<FilePath>
 
     try
     {
-      try (OutputStream os = Files.newOutputStream(tmpFilePath.toPath());
+      try (OutputStream os = tmpFilePath.newOutputStreamForcedToDisk();
            DigestOutputStream dos = new DigestOutputStream(os, md);
            OutputStreamWriter writer = new OutputStreamWriter(dos, encoding))
       {

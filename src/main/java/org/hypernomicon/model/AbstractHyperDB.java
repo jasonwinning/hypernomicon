@@ -984,7 +984,7 @@ public abstract class AbstractHyperDB
 
     try
     {
-      try (OutputStream os = Files.newOutputStream(settingsTmpPath.toPath());
+      try (OutputStream os = settingsTmpPath.newOutputStreamForcedToDisk();
            DigestOutputStream dos = new DigestOutputStream(os, md))
       {
         favorites.saveToPrefNode();
