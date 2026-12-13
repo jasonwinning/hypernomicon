@@ -449,9 +449,9 @@ final class DocumentArtifactService
           // terminal state, so letting an unchecked throwable escape would strand this
           // session and every session enqueued afterwards on their "generating" display,
           // permanently, with no recovery short of restarting the application. The retry
-          // loop in convert() only catches OfficeException, and jodconverter throws an
-          // unchecked IllegalStateException when its office manager is not running, which
-          // is exactly the state a died-and-not-yet-restarted office process produces.
+          // loop in convert() only catches OfficeException, and JodConverter throws an
+          // unchecked IllegalStateException when a conversion is submitted to an office
+          // manager that is not running, as when it was stopped from another thread.
 
           System.out.println("Office conversion failed unexpectedly: " + getThrowableMessage(e));
           logThrowable(e);
@@ -544,12 +544,14 @@ final class DocumentArtifactService
         }
         catch (OfficeException e)
         {
-          // LibreOffice (observed with 26.2.3.2) sometimes exits cleanly right as a
-          // conversion finishes; jodconverter then cancels the task ("Task was cancelled")
-          // and restarts the office process in the background. The export itself has
-          // usually completed by then: if the target is a structurally complete PDF,
-          // use it instead of converting again. Otherwise retry against the restarted
-          // process, and only fail the session if that attempt also fails.
+          // When the office process is lost during a conversion, JodConverter fails the
+          // task and restarts the process. A loss while the converted document is being
+          // closed, which LibreOffice has shown by crashing at that point, is absorbed by
+          // JodConverter itself, but the process can also be lost after the export has
+          // finished writing: if the target is a structurally complete PDF, use it instead
+          // of converting again. Otherwise retry against the restarted process, and only
+          // fail the session if that attempt also fails. JodConverter's own task retries
+          // stay off: they would convert again even when the PDF was already complete.
 
           if ((session.convertToHtml() == false) && officeFinishedWritingPDF(targetFile))
           {
@@ -624,12 +626,7 @@ final class DocumentArtifactService
 
         try
         {
-          List<Integer> ports = new ArrayList<>();
-          findAvailablePorts(1, ports);
-
-          officeManager = LocalOfficeManager.builder().portNumbers(ports.getFirst())
-                                                      .officeHome(officePath)
-                                                      .build();
+          officeManager = newOfficeManager(officePath);
 
           officeManager.start();
 
@@ -638,6 +635,8 @@ final class DocumentArtifactService
         }
         catch (OfficeException | IllegalStateException | IOException e)
         {
+          System.out.println("Office converter could not be started: " + getThrowableMessage(e));
+
           OfficeUtils.stopQuietly(officeManager);
 
           officeConverter = null;

@@ -159,10 +159,7 @@ public class FtsDiagnosticsCtrlr implements TestConsoleTab
           return;
         }
 
-        List<Integer> ports = new ArrayList<>();
-        findAvailablePorts(1, ports);
-
-        LocalOfficeManager officeManager = LocalOfficeManager.builder().officeHome(officePath).portNumbers(ports.getFirst()).build();
+        LocalOfficeManager officeManager = newOfficeManager(officePath);
 
         officeManager.start();
 

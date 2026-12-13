@@ -53,6 +53,8 @@ import org.hypernomicon.util.file.FilePath;
 import org.hypernomicon.util.http.HttpResponseException;
 import org.hypernomicon.view.tabs.WorkTabCtrlr;
 
+import org.jodconverter.local.office.LocalOfficeManager;
+
 import com.google.common.collect.Lists;
 import com.sun.javafx.PlatformUtil;
 
@@ -596,6 +598,34 @@ public final class DesktopUtil
       officePath = officePath + "/Contents";
 
     return officePath;
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /**
+   * Builds an office manager that converts documents with one office process from the given
+   * installation, on a free port.
+   * <p>
+   * Its {@code start()} waits until the office process is ready, and throws if the process
+   * cannot be started, so a missing or broken installation fails at once instead of after
+   * the first conversion has waited for a process that never becomes ready.
+   * <p>
+   * A conversion waits for a ready process as long as one start of the process may take (the
+   * process timeout), not the shorter default. Every start and restart makes the conversions
+   * waiting for it wait, and on some macOS installations each new office process takes about
+   * 35 seconds to accept its first connection.
+   */
+  public static LocalOfficeManager newOfficeManager(String officeHome) throws IOException
+  {
+    List<Integer> ports = new ArrayList<>();
+    findAvailablePorts(1, ports);
+
+    return LocalOfficeManager.builder().portNumbers(ports.getFirst())
+                                       .officeHome(officeHome)
+                                       .startFailFast(true)
+                                       .taskQueueTimeout(LocalOfficeManager.DEFAULT_PROCESS_TIMEOUT)
+                                       .build();
   }
 
 //---------------------------------------------------------------------------
