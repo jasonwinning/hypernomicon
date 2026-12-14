@@ -27,6 +27,7 @@ import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 import org.hypernomicon.HyperTask.HyperThread;
@@ -69,6 +70,12 @@ import org.jodconverter.local.office.LocalOfficeManager;
  * their files deleted) when the cap is exceeded. A consumer that is displaying
  * an artifact holds a lease on its session ({@link ConversionSession#lease()})
  * so the file cannot be deleted out from under the viewer.
+ * <p>
+ * A session leaves the registry only after it has been retired (see
+ * {@link ConversionSession}), and a retired session refuses subscribers.
+ * Consumers therefore subscribe through {@link #subscribeAndEnqueue}, which
+ * looks the document up again when the session it found was retired before
+ * the subscription could be made.
  * <p>
  * Threading: {@link #queueLock} guards only the queue and registry; the office
  * manager is confined to the worker thread and its startup never blocks
@@ -162,6 +169,9 @@ final class DocumentArtifactService
   static void setOfficeHomeSupplierForTesting(Supplier<String> supplier)      { assertThatThisIsUnitTestThread(); officeHomeSupplier = supplier; }
   static void setCacheCapForTesting(int cap)                                  { assertThatThisIsUnitTestThread(); cacheCap = cap; }
 
+  static ConversionSession getOrCreateSessionForTesting(FilePath filePath, String mimetypeStr) { assertThatThisIsUnitTestThread(); return getOrCreateSession(filePath, mimetypeStr); }
+  static void enqueueForTesting(ConversionSession session)                                     { assertThatThisIsUnitTestThread(); enqueue(session); }
+
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
@@ -216,22 +226,64 @@ final class DocumentArtifactService
 //---------------------------------------------------------------------------
 
   /**
+   * Subscribes to the session for the given document through the given
+   * function, then queues the session for conversion. If the session the
+   * lookup found is retired before the function can subscribe to it, the
+   * subscription is refused (the function returns {@code null}) and the
+   * document is looked up again, which finds a fresh session.
+   *
+   * @param subscriber subscribes to the session it is given and returns the
+   *                   subscription; returns {@code null} only when the session
+   *                   refused it
+   * @return what the subscriber returned for the session it subscribed to
+   */
+  static <S> S subscribeAndEnqueue(FilePath filePath, String mimetypeStr, Function<ConversionSession, S> subscriber)
+  {
+    while (true)
+    {
+      ConversionSession session = getOrCreateSession(filePath, mimetypeStr);
+      S subscription = subscriber.apply(session);
+
+      if (subscription != null)
+      {
+        enqueue(session);
+        return subscription;
+      }
+    }
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /**
    * Find or create the session for the given document. The key is the file's
    * content identity, so all consumers of the same (unmodified) document share
    * one session. A cached COMPLETED session whose artifact file has vanished
    * (external temp cleaner) is evicted and replaced with a fresh session.
+   * Never returns a session that is already retired.
    */
-  static ConversionSession getOrCreateSession(FilePath filePath, String mimetypeStr)
+  private static ConversionSession getOrCreateSession(FilePath filePath, String mimetypeStr)
   {
     ArtifactKey key = keyFor(filePath, mimetypeStr);
 
     ConversionSession existing = sessions.get(key);
 
     if ((existing != null) && (existing.state() == ConversionState.COMPLETED) && (existing.convertedPath().exists() == false))
-      removeSession(key, existing);
-
-    return sessions.computeIfAbsent(key, _key ->
     {
+      existing.retire();
+      removeSession(key, existing);
+    }
+
+    // A session stays registered for a moment after it is retired, until whoever
+    // retired it removes it; it is replaced rather than handed out. Its later
+    // removal is conditional on the registered session, so it leaves the
+    // replacement in place.
+
+    return sessions.compute(key, (_key, registered) ->
+    {
+      if ((registered != null) && (registered.isRetired() == false))
+        return registered;
+
       ConversionSession session = new ConversionSession(filePath, mimetypeStr, _session -> sessionAbandoned(_key, _session));
       session.setArtifactKey(_key);
       return session;
@@ -265,17 +317,26 @@ final class DocumentArtifactService
   /**
    * Called via each session's {@code onAbandoned} hook when its last subscriber
    * leaves. A COMPLETED session stays registered as a cache entry (evicted
-   * LRU); anything else is purged.
+   * LRU). Anything else is retired, purged and cancelled, unless a subscriber
+   * has arrived since the last one left: then the session is no longer
+   * abandoned and is left alone.
    */
   private static void sessionAbandoned(ArtifactKey key, ConversionSession session)
   {
-    if (session.state() == ConversionState.COMPLETED)
+    if (session.retireIfUnsubscribedAndNotCompleted())
     {
-      trimCache();
+      removeSession(key, session);
+
+      // Removing it took it off the queue if it was waiting there; cancelling it
+      // makes the worker discard its result if its conversion is under way. No
+      // subscriber is left to notify.
+
+      session.cancel(new CancellationException("All subscribers unsubscribed"));
       return;
     }
 
-    removeSession(key, session);
+    if (session.state() == ConversionState.COMPLETED)
+      trimCache();
   }
 
 //---------------------------------------------------------------------------
@@ -297,7 +358,9 @@ final class DocumentArtifactService
 
   /**
    * Evicts least-recently-completed, unleased, subscriber-less artifacts beyond
-   * the cache cap, deleting their artifact directories.
+   * the cache cap, deleting their artifact directories. Each is retired as it is
+   * chosen, so a consumer that looks it up at the same moment either subscribes
+   * first, which keeps it, or is refused and gets a fresh session.
    */
   private static void trimCache()
   {
@@ -311,7 +374,7 @@ final class DocumentArtifactService
       {
         ConversionSession candidate = it.next();
 
-        if (candidate.isEvictable())
+        if (candidate.retireIfEvictable())
           evicted.add(candidate);
       }
 
@@ -346,7 +409,7 @@ final class DocumentArtifactService
    * terminal, queued, or converting is left alone: subscribers receive the
    * cached outcome or in-progress notifications through their subscriptions.
    */
-  static void enqueue(ConversionSession session)
+  private static void enqueue(ConversionSession session)
   {
     if (session.state().isTerminal())
       return;
@@ -469,7 +532,10 @@ final class DocumentArtifactService
           {
             convertingSession = null;
 
-            if (session.state() == ConversionState.COMPLETED)
+            // A session retired meanwhile (its artifact found missing) has already
+            // been taken out of the cache bookkeeping, and must not come back into it.
+
+            if ((session.state() == ConversionState.COMPLETED) && (session.isRetired() == false))
             {
               completedLru.remove(session);  // re-add moves it to most-recent position
               completedLru.add(session);

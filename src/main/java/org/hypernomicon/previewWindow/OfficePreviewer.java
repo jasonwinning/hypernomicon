@@ -17,13 +17,15 @@
 
 package org.hypernomicon.previewWindow;
 
+import java.util.function.Function;
+
 import org.hypernomicon.util.file.FilePath;
 
 //---------------------------------------------------------------------------
 
 /**
  * Thin adapter over {@link DocumentArtifactService}: mimetype dispatch for
- * convertible office formats, plus session creation, enqueueing, and shutdown
+ * convertible office formats, plus subscription with enqueueing, and shutdown
  * forwarding. UI feedback happens entirely through the callers' display
  * subscriptions (the preview pane and dialog hosts).
  */
@@ -64,25 +66,17 @@ final class OfficePreviewer
 //---------------------------------------------------------------------------
 
   /**
-   * Find or create the {@link ConversionSession} for the given document.
-   * Sessions are content-keyed, so every pane and dialog requesting the same
-   * (unmodified) document shares one conversion and one cached artifact.
+   * Subscribes to the {@link ConversionSession} for the given document through
+   * the given function, then queues its conversion (see
+   * {@link DocumentArtifactService#subscribeAndEnqueue}). Sessions are
+   * content-keyed, so every pane and dialog requesting the same (unmodified)
+   * document shares one conversion and one cached artifact. All UI feedback
+   * happens through the callers' subscriptions; this method has no UI side
+   * effects.
    */
-  static ConversionSession getOrCreateSession(FilePath filePath, String mimetypeStr)
+  static <S> S subscribeAndEnqueue(FilePath filePath, String mimetypeStr, Function<ConversionSession, S> subscriber)
   {
-    return DocumentArtifactService.getOrCreateSession(filePath, mimetypeStr);
-  }
-
-//---------------------------------------------------------------------------
-//---------------------------------------------------------------------------
-
-  /**
-   * Queue a session for conversion. All UI feedback happens through the
-   * callers' display subscriptions; this method has no UI side effects.
-   */
-  static void enqueueForConversion(ConversionSession session)
-  {
-    DocumentArtifactService.enqueue(session);
+    return DocumentArtifactService.subscribeAndEnqueue(filePath, mimetypeStr, subscriber);
   }
 
 //---------------------------------------------------------------------------

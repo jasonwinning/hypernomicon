@@ -56,7 +56,6 @@ import org.hypernomicon.model.records.*;
 import org.hypernomicon.model.records.HDT_WorkFile.WorkBoundary;
 import org.hypernomicon.model.searchKeys.Keyword;
 import org.hypernomicon.model.searchKeys.SearchKeys;
-import org.hypernomicon.previewWindow.ConversionSession;
 import org.hypernomicon.previewWindow.ConversionSession.NoOfficeInstallationException;
 import org.hypernomicon.previewWindow.PreviewWindow;
 import org.hypernomicon.previewWindow.ScrollTarget;
@@ -2292,16 +2291,13 @@ public class FTSQueryCtrlr extends QuerySubCtrlr
   {
     String mimetypeStr = getMediaType(filePath).toString();
 
-    ConversionSession session = PreviewWindow.getOrCreateSession(pvsQueriesTab, mimetypeStr, filePath);
+    CompletableFuture<FilePath> extractionFuture = PreviewWindow.subscribeExtraction(pvsQueriesTab, mimetypeStr, filePath);
 
-    if (session == null)
+    if (extractionFuture == null)
     {
       PreviewWindow.updateQueriesFtsHitsFailed(filePath);
       return;
     }
-
-    CompletableFuture<FilePath> extractionFuture = session.subscribeExtraction();
-    PreviewWindow.enqueueForConversion(session);
 
     HitSetService.QueryDescriptor query = hitSetService.query();
 

@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.util.List;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 
 import org.hypernomicon.previewWindow.ConversionSession.*;
 import org.hypernomicon.util.FxTestUtil;
@@ -63,8 +64,13 @@ class ConversionSessionTest
 
   private static ConversionSession newSession()
   {
+    return newSession(null);
+  }
+
+  private static ConversionSession newSession(Consumer<ConversionSession> onAbandoned)
+  {
     return new ConversionSession(FilePath.of("test.docx"),
-      "application/vnd.openxmlformats-officedocument.wordprocessingml.document", null);
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document", onAbandoned);
   }
 
 //---------------------------------------------------------------------------
@@ -299,7 +305,7 @@ class ConversionSessionTest
 //---------------------------------------------------------------------------
 
   @Test
-  void lastSubscriberUnsubscribeCancelsSession()
+  void lastSubscriberLeavingLeavesSessionToItsOwner()
   {
     FxTestUtil.runFxAndWait(() ->
     {
@@ -310,7 +316,11 @@ class ConversionSessionTest
 
       sub.unsubscribe();
 
-      assertEquals(ConversionState.CANCELLED, session.state());
+      // What becomes of an abandoned session is decided by its owner, which
+      // onAbandoned tells (DocumentArtifactServiceTest covers the decision).
+
+      assertEquals(ConversionState.PENDING, session.state());
+      assertFalse(session.isRetired());
     });
   }
 
@@ -364,14 +374,16 @@ class ConversionSessionTest
   {
     FxTestUtil.runFxAndWait(() ->
     {
-      ConversionSession session = newSession();
+      AtomicInteger abandonedCount = new AtomicInteger();
+
+      ConversionSession session = newSession(_ -> abandonedCount.incrementAndGet());
       CompletableFuture<FilePath> future = session.subscribeExtraction();
 
       future.cancel(true);
 
-      // Last subscriber gone -> session cancelled.
+      // Last subscriber gone -> owner told.
 
-      assertEquals(ConversionState.CANCELLED, session.state());
+      assertEquals(1, abandonedCount.get());
     });
   }
 
@@ -382,13 +394,77 @@ class ConversionSessionTest
   {
     FxTestUtil.runFxAndWait(() ->
     {
-      ConversionSession session = newSession();
+      AtomicInteger abandonedCount = new AtomicInteger();
+
+      ConversionSession session = newSession(_ -> abandonedCount.incrementAndGet());
       Subscription sub = session.subscribeDisplay(null, new DisplayRecorder());
 
       sub.unsubscribe();
       sub.unsubscribe();  // must not throw or double-fire abandonment
 
-      assertEquals(ConversionState.CANCELLED, session.state());
+      assertEquals(1, abandonedCount.get());
+    });
+  }
+
+//---------------------------------------------------------------------------
+
+  @Test
+  void retiredSessionRefusesSubscribers()
+  {
+    FxTestUtil.runFxAndWait(() ->
+    {
+      ConversionSession session = newSession();
+      DisplayRecorder recorder = new DisplayRecorder();
+
+      assertTrue(session.retireIfUnsubscribedAndNotCompleted());
+
+      assertNull(session.subscribeDisplay(null, recorder));
+      assertNull(session.subscribeExtraction());
+      assertTrue(recorder.events.isEmpty(), "a refused subscriber must not be notified");
+    });
+  }
+
+//---------------------------------------------------------------------------
+
+  @Test
+  void sessionWithASubscriberIsNotRetired()
+  {
+    FxTestUtil.runFxAndWait(() ->
+    {
+      ConversionSession displayed = newSession(),
+                        extracted = newSession();
+
+      displayed.subscribeDisplay(null, new DisplayRecorder());
+      extracted.subscribeExtraction();
+
+      assertFalse(displayed.retireIfUnsubscribedAndNotCompleted());
+      assertFalse(displayed.retireIfEvictable());
+      assertFalse(extracted.retireIfUnsubscribedAndNotCompleted());
+      assertFalse(extracted.retireIfEvictable());
+
+      assertFalse(displayed.isRetired());
+      assertFalse(extracted.isRetired());
+    });
+  }
+
+//---------------------------------------------------------------------------
+
+  @Test
+  void completedSessionIsRetiredOnlyWhenEvictable()
+  {
+    FxTestUtil.runFxAndWait(() ->
+    {
+      ConversionSession session = newSession();
+      session.complete(FilePath.of("converted.pdf"));
+
+      assertFalse(session.retireIfUnsubscribedAndNotCompleted(), "an abandoned completed session is a cache entry");
+
+      session.lease();
+      assertFalse(session.retireIfEvictable(), "a leased artifact is being displayed");
+
+      session.release();
+      assertTrue (session.retireIfEvictable());
+      assertFalse(session.retireIfEvictable(), "a retired session is not retired again");
     });
   }
 

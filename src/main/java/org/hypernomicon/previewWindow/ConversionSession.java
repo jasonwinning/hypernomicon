@@ -38,10 +38,17 @@ import javafx.application.Platform;
  * PDF) and any number of extraction consumers (e.g., FTS text extraction).
  *
  * <p>Consumers attach via {@link #subscribeDisplay} or {@link #subscribeExtraction}
- * and are notified when the session transitions between states. A session stays
- * alive while at least one subscriber holds a reference; when the last
- * subscriber unsubscribes and the session is still in a non-terminal state, it
- * transitions to {@link ConversionState#CANCELLED}.
+ * and are notified when the session transitions between states. When the last
+ * subscriber leaves, the session tells its owner ({@code onAbandoned}), which
+ * decides what becomes of it.
+ *
+ * <p>The owner drops a session from its registry only by retiring it first
+ * ({@link #retireIfUnsubscribedAndNotCompleted}, {@link #retireIfEvictable},
+ * {@link #retire}). Each retirement checks its condition and retires in one
+ * step under the session's lock, and a retired session refuses new
+ * subscribers, so no consumer can attach to a session that is being dropped:
+ * a consumer that subscribes first keeps the session, and one that comes too
+ * late is refused and looks the document up again.
  *
  * <p>State transitions from {@link ConversionState#PENDING}/{@link ConversionState#CONVERTING} to
  * a terminal state are performed by package-private methods
@@ -152,6 +159,7 @@ public final class ConversionSession
   private FilePath convertedPath;
   private Throwable failure;
   private int leaseCount = 0;
+  private boolean retired = false;
 
   private DocumentArtifactService.ArtifactKey artifactKey;
 
@@ -164,9 +172,9 @@ public final class ConversionSession
    * @param source         the office document to convert
    * @param mimetypeStr    MIME type of the source (used to decide between
    *                       PDF and HTML output)
-   * @param onAbandoned    invoked once when the session loses its last subscriber;
-   *                       the owner typically uses this to remove the session from
-   *                       its registry. May be {@code null} in tests.
+   * @param onAbandoned    invoked each time the session loses its last subscriber;
+   *                       the owner decides whether to retire the session and drop
+   *                       it from its registry. May be {@code null} in tests.
    */
   ConversionSession(FilePath source, String mimetypeStr, Consumer<ConversionSession> onAbandoned)
   {
@@ -203,9 +211,62 @@ public final class ConversionSession
   /** Releases a lease taken by {@link #lease()}. */
   public void release() { synchronized (lock) { if (leaseCount > 0) leaseCount--; } }
 
-  /** Whether the artifact cache may evict this session and delete its artifact:
-   *  no leases and no subscribers of either kind. */
-  boolean isEvictable() { synchronized (lock) { return (leaseCount == 0) && displaySubs.isEmpty() && extractionSubs.isEmpty(); } }
+  boolean isRetired() { synchronized (lock) { return retired; } }
+
+  /** Retires the session whatever is subscribed to it: its artifact is gone, so
+   *  no new subscriber should be handed it. Current subscribers stay subscribed. */
+  void retire() { synchronized (lock) { retired = true; } }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /**
+   * Retires the session if nothing is subscribed to it and it has not
+   * completed: an abandoned session with no artifact worth keeping.
+   *
+   * @return true if this call retired the session
+   */
+  boolean retireIfUnsubscribedAndNotCompleted()
+  {
+    synchronized (lock)
+    {
+      if (retired || (state == ConversionState.COMPLETED) || hasSubscribers())
+        return false;
+
+      retired = true;
+      return true;
+    }
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /**
+   * Retires the session if the artifact cache may evict it and delete its
+   * artifact: no leases and no subscribers of either kind.
+   *
+   * @return true if this call retired the session
+   */
+  boolean retireIfEvictable()
+  {
+    synchronized (lock)
+    {
+      if (retired || (leaseCount > 0) || hasSubscribers())
+        return false;
+
+      retired = true;
+      return true;
+    }
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /** Caller must hold {@code lock}. */
+  private boolean hasSubscribers()
+  {
+    return (displaySubs.isEmpty() && extractionSubs.isEmpty()) == false;
+  }
 
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
@@ -248,6 +309,10 @@ public final class ConversionSession
    * <p>Callers are responsible for any UI side effects (showing conversion
    * progress, loading the PDF, etc.) via their {@link DisplayCallback}. The
    * session itself performs no UI-facing calls on the consumer.
+   *
+   * @return the subscription, or {@code null} if the session is retired; the
+   *         callback is then never called, and the caller looks the document
+   *         up again for a live session
    */
   public Subscription subscribeDisplay(Object consumerKey, DisplayCallback callback)
   {
@@ -261,6 +326,8 @@ public final class ConversionSession
 
     synchronized (lock)
     {
+      if (retired) return null;
+
       displaySubs.put(consumerKey, newSub);
       snapState   = state;
       snapPath    = convertedPath;
@@ -292,7 +359,7 @@ public final class ConversionSession
     }
 
     if (abandoned)
-      cancelIfNonTerminal();
+      notifyAbandoned();
   }
 
 //---------------------------------------------------------------------------
@@ -305,11 +372,12 @@ public final class ConversionSession
    *
    * <p>The caller unsubscribes by cancelling the returned future
    * ({@code future.cancel(true)}) or by letting it complete normally.
-   * When the last subscriber leaves and the session is still non-terminal,
-   * the session transitions to {@link ConversionState#CANCELLED}.
    *
    * <p>If the session is already terminal, the returned future is completed
    * immediately.
+   *
+   * @return the future, or {@code null} if the session is retired; the caller
+   *         then looks the document up again for a live session
    */
   public CompletableFuture<FilePath> subscribeExtraction()
   {
@@ -322,6 +390,8 @@ public final class ConversionSession
 
     synchronized (lock)
     {
+      if (retired) return null;
+
       extractionSubs.add(sub);
       snapState   = state;
       snapPath    = convertedPath;
@@ -334,7 +404,7 @@ public final class ConversionSession
 
     // Whether the future is completed by us (state transition) or by the
     // caller (external cancellation), remove from the subscriber set and
-    // possibly trigger session cancellation.
+    // possibly tell the owner that the session is abandoned.
 
     future.whenComplete((path, err) ->
     {
@@ -347,7 +417,7 @@ public final class ConversionSession
       }
 
       if (abandoned)
-        cancelIfNonTerminal();
+        notifyAbandoned();
     });
 
     return future;
@@ -505,21 +575,13 @@ public final class ConversionSession
 //---------------------------------------------------------------------------
 
   /**
-   * If the session is non-terminal and has lost all subscribers, transition
-   * to CANCELLED and notify the owner via {@code onAbandoned}.
+   * Tells the owner, via {@code onAbandoned}, that the last subscriber has
+   * left. The owner decides what becomes of the session; it may find a new
+   * subscriber has arrived meanwhile, which is why it retires the session
+   * only after checking again under the session's lock.
    */
-  private void cancelIfNonTerminal()
+  private void notifyAbandoned()
   {
-    boolean shouldCancel;
-
-    synchronized (lock)
-    {
-      shouldCancel = state.isNonTerminal() && displaySubs.isEmpty() && extractionSubs.isEmpty();
-    }
-
-    if (shouldCancel)
-      cancel(new CancellationException("All subscribers unsubscribed"));
-
     if (onAbandoned != null)
       onAbandoned.accept(this);
   }

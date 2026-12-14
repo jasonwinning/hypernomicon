@@ -96,13 +96,18 @@ final class ArtifactTracker
     {
       status = ArtifactStatus.QUEUED;
 
-      ConversionSession newSession = OfficePreviewer.getOrCreateSession(filePath, mimetypeStr);
+      // The session is recorded before subscribing: the subscription reports the
+      // session's state at once, and notifications from any other session are
+      // ignored as superseded. A session that refuses the subscription (retired
+      // meanwhile) is replaced by the next one offered.
 
-      session = newSession;
-      subscription = newSession.subscribeDisplay(consumerKey,
-        (state, convertedPath, failure) -> onArtifactState(newSession, state, convertedPath, failure));
+      subscription = OfficePreviewer.subscribeAndEnqueue(filePath, mimetypeStr, newSession ->
+      {
+        session = newSession;
 
-      OfficePreviewer.enqueueForConversion(newSession);
+        return newSession.subscribeDisplay(consumerKey,
+          (state, convertedPath, failure) -> onArtifactState(newSession, state, convertedPath, failure));
+      });
     }
     else
     {

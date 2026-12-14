@@ -169,13 +169,13 @@ class DocumentArtifactServiceTest
 
   private static ConversionSession sessionFor(FilePath filePath)
   {
-    return DocumentArtifactService.getOrCreateSession(filePath, DOCX_MIME);
+    return DocumentArtifactService.getOrCreateSessionForTesting(filePath, DOCX_MIME);
   }
 
   private static FilePath convertAndAwait(ConversionSession session) throws Exception
   {
     CompletableFuture<FilePath> future = session.subscribeExtraction();
-    DocumentArtifactService.enqueue(session);
+    DocumentArtifactService.enqueueForTesting(session);
     return future.get(10, TimeUnit.SECONDS);
   }
 
@@ -231,12 +231,12 @@ class DocumentArtifactServiceTest
                                 secondFuture = second.subscribeExtraction(),
                                 thirdFuture  = third .subscribeExtraction();
 
-    DocumentArtifactService.enqueue(first);
+    DocumentArtifactService.enqueueForTesting(first);
 
     assertTrue(backend.convertStarted.await(10, TimeUnit.SECONDS));  // first conversion under way
 
-    DocumentArtifactService.enqueue(second);
-    DocumentArtifactService.enqueue(third);
+    DocumentArtifactService.enqueueForTesting(second);
+    DocumentArtifactService.enqueueForTesting(third);
 
     backend.convertMayProceed.countDown();
 
@@ -255,12 +255,80 @@ class DocumentArtifactServiceTest
 
     CompletableFuture<FilePath> future = session.subscribeExtraction();
 
-    DocumentArtifactService.enqueue(session);
-    DocumentArtifactService.enqueue(session);
-    DocumentArtifactService.enqueue(session);
+    DocumentArtifactService.enqueueForTesting(session);
+    DocumentArtifactService.enqueueForTesting(session);
+    DocumentArtifactService.enqueueForTesting(session);
 
     future.get(10, TimeUnit.SECONDS);
 
+    assertEquals(1, backend.convertedSources.size());
+  }
+
+//---------------------------------------------------------------------------
+
+  @Test void abandonedQueuedSessionIsCancelledAndNeverConverted() throws Exception
+  {
+    backend.convertStarted = new CountDownLatch(1);
+    backend.convertMayProceed = new CountDownLatch(1);
+
+    FilePath secondSource = newSourceDoc("second.docx");
+
+    ConversionSession first  = sessionFor(newSourceDoc("first.docx")),
+                      second = sessionFor(secondSource),
+                      third  = sessionFor(newSourceDoc("third.docx"));
+
+    CompletableFuture<FilePath> firstFuture  = first .subscribeExtraction(),
+                                secondFuture = second.subscribeExtraction(),
+                                thirdFuture  = third .subscribeExtraction();
+
+    DocumentArtifactService.enqueueForTesting(first);
+
+    assertTrue(backend.convertStarted.await(10, TimeUnit.SECONDS));  // first conversion under way
+
+    DocumentArtifactService.enqueueForTesting(second);
+    DocumentArtifactService.enqueueForTesting(third);
+
+    secondFuture.cancel(true);  // its only subscriber leaves while it waits in the queue
+
+    assertEquals(ConversionState.CANCELLED, second.state());
+    assertTrue(second.isRetired(), "an abandoned session must refuse new subscribers");
+    assertNotSame(second, sessionFor(secondSource), "an abandoned session must not be handed out again");
+
+    backend.convertMayProceed.countDown();
+
+    firstFuture.get(10, TimeUnit.SECONDS);
+    thirdFuture.get(10, TimeUnit.SECONDS);
+
+    assertEquals(List.of("first.docx", "third.docx"), backend.convertedSources);
+  }
+
+//---------------------------------------------------------------------------
+
+  @Test void subscriptionRefusedByRetiredSessionGoesToFreshSession() throws Exception
+  {
+    FilePath source = newSourceDoc("a.docx");
+    List<ConversionSession> offered = new ArrayList<>();
+
+    CompletableFuture<FilePath> future = DocumentArtifactService.subscribeAndEnqueue(source, DOCX_MIME, session ->
+    {
+      offered.add(session);
+
+      assertTrue(offered.size() <= 2, "the lookup kept handing out a retired session");
+
+      // The first session found is retired just before the subscription, as when
+      // another thread drops it at that moment, and is still registered.
+
+      if (offered.size() == 1)
+        assertTrue(session.retireIfUnsubscribedAndNotCompleted());
+
+      return session.subscribeExtraction();
+    });
+
+    future.get(10, TimeUnit.SECONDS);
+
+    assertEquals(2, offered.size());
+    assertNotSame(offered.get(0), offered.get(1));
+    assertSame(offered.get(1), sessionFor(source), "the session subscribed to should be the registered one");
     assertEquals(1, backend.convertedSources.size());
   }
 
@@ -273,7 +341,7 @@ class DocumentArtifactServiceTest
     ConversionSession session = sessionFor(newSourceDoc("a.docx"));
 
     CompletableFuture<FilePath> future = session.subscribeExtraction();
-    DocumentArtifactService.enqueue(session);
+    DocumentArtifactService.enqueueForTesting(session);
 
     ExecutionException thrown = assertThrows(ExecutionException.class, () -> future.get(10, TimeUnit.SECONDS));
 
@@ -290,7 +358,7 @@ class DocumentArtifactServiceTest
     ConversionSession session = sessionFor(newSourceDoc("a.docx"));
 
     CompletableFuture<FilePath> future = session.subscribeExtraction();
-    DocumentArtifactService.enqueue(session);
+    DocumentArtifactService.enqueueForTesting(session);
 
     ExecutionException thrown = assertThrows(ExecutionException.class, () -> future.get(10, TimeUnit.SECONDS));
 
@@ -337,7 +405,7 @@ class DocumentArtifactServiceTest
     ConversionSession session = sessionFor(newSourceDoc("a.docx"));
 
     CompletableFuture<FilePath> future = session.subscribeExtraction();
-    DocumentArtifactService.enqueue(session);
+    DocumentArtifactService.enqueueForTesting(session);
 
     ExecutionException thrown = assertThrows(ExecutionException.class, () -> future.get(10, TimeUnit.SECONDS));
 
@@ -358,7 +426,7 @@ class DocumentArtifactServiceTest
 
     ConversionSession first = sessionFor(newSourceDoc("first.docx"));
     CompletableFuture<FilePath> firstFuture = first.subscribeExtraction();
-    DocumentArtifactService.enqueue(first);
+    DocumentArtifactService.enqueueForTesting(first);
 
     // While the office manager is starting up, the state is STARTING (the
     // "starting office document previewer" progress-message window).
@@ -391,7 +459,7 @@ class DocumentArtifactServiceTest
 
     ConversionSession second = sessionFor(newSourceDoc("second.docx"));
     CompletableFuture<FilePath> secondFuture = second.subscribeExtraction();
-    DocumentArtifactService.enqueue(second);
+    DocumentArtifactService.enqueueForTesting(second);
 
     assertTrue(backend.convertStarted.await(10, TimeUnit.SECONDS));
 
@@ -427,6 +495,7 @@ class DocumentArtifactServiceTest
     Files.delete(artifact.toPath());  // external temp cleaner
 
     assertNotSame(session, sessionFor(source), "session with a dangling artifact must be replaced");
+    assertTrue(session.isRetired(), "session with a dangling artifact must refuse new subscribers");
   }
 
 //---------------------------------------------------------------------------
@@ -448,6 +517,7 @@ class DocumentArtifactServiceTest
     // that convertAndAwait waits on has already completed, so there is nothing to block on.
 
     awaitTrue(() -> firstArtifact.exists() == false, EVICTION_TIMEOUT_MS, "oldest artifact should have been evicted and deleted");
+    assertTrue(first.isRetired(), "an evicted session must refuse new subscribers");
     assertTrue(secondArtifact.exists());
     assertTrue(thirdArtifact.exists());
   }
@@ -493,9 +563,9 @@ class DocumentArtifactServiceTest
     CompletableFuture<FilePath> convertingFuture = converting.subscribeExtraction(),
                                 queuedFuture     = queued    .subscribeExtraction();
 
-    DocumentArtifactService.enqueue(converting);
+    DocumentArtifactService.enqueueForTesting(converting);
     assertTrue(backend.convertStarted.await(10, TimeUnit.SECONDS));
-    DocumentArtifactService.enqueue(queued);
+    DocumentArtifactService.enqueueForTesting(queued);
 
     DocumentArtifactService.shutdown();
     backend.convertMayProceed.countDown();
@@ -515,7 +585,7 @@ class DocumentArtifactServiceTest
     ConversionSession session = new ConversionSession(newSourceDoc("late.docx"), DOCX_MIME, null);
 
     CompletableFuture<FilePath> future = session.subscribeExtraction();
-    DocumentArtifactService.enqueue(session);
+    DocumentArtifactService.enqueueForTesting(session);
 
     // CompletableFuture surfaces CancellationException unwrapped from get()
 

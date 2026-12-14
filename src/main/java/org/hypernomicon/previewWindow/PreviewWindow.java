@@ -27,6 +27,7 @@ import static org.hypernomicon.model.records.RecordType.*;
 import static org.hypernomicon.previewWindow.PreviewWindow.PreviewSource.*;
 
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
 
 import org.hypernomicon.Const.PrefKey;
 import org.hypernomicon.ExitWatchdog;
@@ -763,38 +764,24 @@ public final class PreviewWindow extends NonmodalWindow
 //---------------------------------------------------------------------------
 
   /**
-   * Find or create the {@link ConversionSession} for the given file, on behalf
-   * of the pane for {@code src}. Returns {@code null} if the preview system is
-   * unavailable or that pane has no viewer.
+   * On behalf of the pane for {@code src}, subscribes an extraction consumer
+   * to the conversion of the given file and queues the conversion. The
+   * subscription is made before the conversion is queued, so no state
+   * transition can fire before the consumer receives it.
    *
-   * <p>The caller attaches display or extraction subscribers to the returned
-   * session to drive the UI and/or receive the converted path, and should call
-   * {@link OfficePreviewer#enqueueForConversion} to actually queue the
-   * conversion for the background thread.
+   * @return a future that completes with the converted path, or exceptionally
+   *         if the conversion fails or is cancelled; cancelling it
+   *         unsubscribes. {@code null} if the preview system is unavailable or
+   *         that pane has no viewer.
+   * @see ConversionSession#subscribeExtraction()
    */
-  public static ConversionSession getOrCreateSession(PreviewSource src, String mimetypeStr, FilePath filePath)
+  public static CompletableFuture<FilePath> subscribeExtraction(PreviewSource src, String mimetypeStr, FilePath filePath)
   {
     if (jxBrowserDisabled || (instance == null)) return null;
 
     if (hostFor(src).viewerReady() == false) return null;
 
-    return OfficePreviewer.getOrCreateSession(filePath, mimetypeStr);
-  }
-
-//---------------------------------------------------------------------------
-//---------------------------------------------------------------------------
-
-  /**
-   * Enqueues a conversion for the session returned from {@link #getOrCreateSession}.
-   * Separated from {@code getOrCreateSession} so callers can subscribe first,
-   * then enqueue (ensuring no state transition fires before the subscriber
-   * is ready to receive it).
-   */
-  public static void enqueueForConversion(ConversionSession session)
-  {
-    if ((instance == null) || (session == null)) return;
-
-    OfficePreviewer.enqueueForConversion(session);
+    return OfficePreviewer.subscribeAndEnqueue(filePath, mimetypeStr, ConversionSession::subscribeExtraction);
   }
 
 //---------------------------------------------------------------------------
