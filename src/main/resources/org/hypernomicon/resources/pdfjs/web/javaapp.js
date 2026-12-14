@@ -210,17 +210,31 @@ document.addEventListener('DOMContentLoaded', drainPendingStatus);
 // mode, and with the buttons hidden there is no way back out. Edits could
 // never be saved anyway (downloads are rejected); annotations belong in the
 // PDF, made by real PDF tools, not in the preview pane.
+//
+// enableScripting false keeps the scripts a PDF carries from running. Nothing
+// here needs them. Through the viewer they can show alert, confirm and prompt
+// dialogs at any time, the moment the document opens included, and after a
+// click in the document they can start printing and change the page, zoom and
+// layout (the browser view supplies default handlers for the dialogs and for
+// printing). Fillable forms still show their fields and values without them;
+// what is lost is script-driven formatting, calculation and validation, in a
+// pane that cannot save a filled form anyway.
 
 document.addEventListener('webviewerloaded', function () {
   PDFViewerApplicationOptions.set('annotationEditorMode', -1);
+  PDFViewerApplicationOptions.set('enableScripting', false);
   PDFViewerApplicationOptions.set('viewOnLoad', 1);
 
-  // The document is served locally with range support, so every chunk the
-  // viewer needs is a fast on-demand read. Prefetching the entire file in the
-  // background (the default) gains nothing here, and on very large documents
-  // it monopolizes the disk and the transport channel for tens of seconds
-  // (competing with page fetches and the Java-side annotation scan) while
-  // accumulating the whole file in worker memory.
+  // What the option is named for, stopping pdf.js from fetching the rest of a
+  // range-loaded document in the background, never comes up here: pdf.js
+  // range-loads only http(s) URLs, so a document served over hnres: is read
+  // whole before its first page displays, whatever this option says. The
+  // viewer also reads the option for two things of its own, and those are
+  // what setting it does. Pages are set up lazily as they come into view
+  // instead of every page being read at open (documents over 5,000 pages are
+  // always set up lazily), so 'pagesloaded', where openPdfFile applies the
+  // starting page, fires at once even for a long document. And the sidebar's
+  // "current outline item" button stays disabled.
 
   PDFViewerApplicationOptions.set('disableAutoFetch', true);
 });

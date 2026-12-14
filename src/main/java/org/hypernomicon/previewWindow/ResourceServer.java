@@ -62,22 +62,21 @@ import org.hypernomicon.util.file.FilePath;
  * </ul>
  * Registered files are served with HTTP Range support (Accept-Ranges and
  * Content-Length on every response; 206 partial responses when a Range header
- * is honored). pdf.js only lazy-loads a document when the server offers both;
- * without them it must download the entire file before anything can display,
- * because the cross-reference table it needs first is at the end of the file.
- * With ranges, opening a large PDF fetches the tail and then only the byte
- * ranges the visible pages need, while the rest of the file downloads in the
- * background.
+ * is honored). pdf.js does not use it: it range-loads only http(s) URLs, so it
+ * reads a document served from this scheme whole, in one request, before its
+ * first page can display, and the pdf.js worker holds the whole file. A Range
+ * header sent from page script does reach this server and gets its 206, so a
+ * range loader of the page's own (a pdf.js {@code PDFDataRangeTransport}) could
+ * use it.
  * <p>
  * Response bodies are streamed in bounded chunks from a small streaming pool
  * rather than the network callback thread. Chunking caps the transient heap
  * cost at one chunk: a whole-file write would put two full copies of the file
  * on the Java heap at once (the read buffer plus the RPC message JxBrowser
  * serializes it into), which caused OutOfMemoryError for multi-hundred-MB PDFs
- * on machines with small default heaps. Streaming off the callback thread lets
- * ranged requests be answered while a long full-file response is still being
- * written; pdf.js issues both kinds concurrently, and lazy loading is defeated
- * if urgent small ranges must wait behind the background full download.
+ * on machines with small default heaps. Streaming off the callback thread
+ * returns that thread to JxBrowser at once, instead of holding it for as long
+ * as a large file takes to write.
  */
 public final class ResourceServer
 {
@@ -109,8 +108,8 @@ public final class ResourceServer
   private static final BiMap<String, FilePath> tokenToFile = Maps.synchronizedBiMap(HashBiMap.create());
 
   /** Streams file response bodies off the network callback thread (see
-   *  {@link #streamFileBytes}). Sized for the realistic concurrency: one
-   *  full-file background download plus a few ranged fetches per document;
+   *  {@link #streamFileBytes}). Sized for the realistic concurrency: a few
+   *  documents read at once (preview panes, a dialog, the text extractor);
    *  excess requests queue. */
   private static final ExecutorService streamExecutor = Executors.newFixedThreadPool(4, runnable ->
     new HyperThread("ResourceServer-stream", runnable).asDaemon());
@@ -358,9 +357,9 @@ public final class ResourceServer
   /**
    * Responds with the given inclusive byte range of the file: the whole file as
    * a 200 when partial is false, otherwise a 206 with a Content-Range. Every
-   * response advertises range support and the exact length, which is what lets
-   * pdf.js lazy-load large documents. The body is streamed from the streaming
-   * pool; see {@link #streamFileBytes}.
+   * response advertises range support and the exact length (pdf.js itself does
+   * not range-load from this scheme; see the class javadoc). The body is
+   * streamed from the streaming pool; see {@link #streamFileBytes}.
    */
   private static InterceptUrlRequestCallback.Response okFileBytes(InterceptUrlRequestCallback.Params params, FilePath filePath,
                                                                   long fileSize, long start, long endInclusive, boolean partial)
@@ -445,11 +444,10 @@ public final class ResourceServer
     }
     catch (RuntimeException e)
     {
-      // Chromium closed the connection before the write finished. This is routine:
-      // pdf.js cancels the initial full-file request as soon as its headers reveal
-      // range support (auto-fetch is disabled; see javaapp.js), and it also happens
-      // on rapid preview switching. The response is moot; swallow so the exception
-      // cannot escape and destabilize the engine.
+      // Chromium closed the connection before the write finished, as happens when
+      // the viewer abandons a document still being read (rapid preview switching).
+      // The response is moot; swallow so the exception cannot escape and
+      // destabilize the engine.
     }
   }
 
