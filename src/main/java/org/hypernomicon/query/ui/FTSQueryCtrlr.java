@@ -113,6 +113,12 @@ public class FTSQueryCtrlr extends QuerySubCtrlr
   }
 
 //---------------------------------------------------------------------------
+
+  /** A converted office document's hit pipeline: the indexed path it computes
+   *  hits for, and its subscription to the document's conversion. */
+  private record ConvertedHitPipeline(String indexPath, CompletableFuture<FilePath> extraction) { }
+
+//---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
   @FXML private Button btnSearch, btnSearchHelp, btnChooseFolder, btnShowMore, btnShowAll, btnViewScope, btnSelectRecord;
@@ -173,6 +179,12 @@ public class FTSQueryCtrlr extends QuerySubCtrlr
    *  extraction. */
   private HitSetService.ConvertedPdfAlignment convertedAlignment;
   private String convertedAlignmentPath, convertedLaunchPath;
+
+  /** The converted-office hit pipeline whose results the queries pane still
+   *  wants, if any: the last one launched, until it is released (see
+   *  {@link #releaseConvertedPipelineExceptFor}). Only this pipeline delivers to
+   *  the pane. Read and written on the FX thread only. */
+  private ConvertedHitPipeline convertedPipeline;
 
   private int currentPreviewPage = 1, totalMatchCount = -1;
   private boolean hasMore;
@@ -1056,6 +1068,7 @@ public class FTSQueryCtrlr extends QuerySubCtrlr
     convertedAlignment = null;
     convertedAlignmentPath = null;
     convertedLaunchPath = null;
+    releaseConvertedPipelineExceptFor(null);
   }
 
 //---------------------------------------------------------------------------
@@ -2078,6 +2091,7 @@ public class FTSQueryCtrlr extends QuerySubCtrlr
     }
 
     convertedLaunchPath = null;
+    releaseConvertedPipelineExceptFor(null);
 
     super.deactivate();
   }
@@ -2124,6 +2138,7 @@ public class FTSQueryCtrlr extends QuerySubCtrlr
         return;
       }
 
+      releaseConvertedPipelineExceptFor(null);
       PreviewWindow.clearQueriesFtsPreview();
       return;
     }
@@ -2159,6 +2174,7 @@ public class FTSQueryCtrlr extends QuerySubCtrlr
     if (PreviewWindow.isSourceActiveAndShowing(pvsQueriesTab) == false)
     {
       currentPreviewPath = null;
+      releaseConvertedPipelineExceptFor(null);
       PreviewWindow.clearQueriesFtsPreview();
 
       // The replay verifies its context is still current before firing: pvsQueriesTab is shared with
@@ -2183,6 +2199,7 @@ public class FTSQueryCtrlr extends QuerySubCtrlr
       boolean paged = isOfficeDocConvertedToPdf(filePath) || getMediaType(filePath).toString().contains("pdf");
 
       currentPreviewPath = row.path();
+      releaseConvertedPipelineExceptFor(row.path());
 
       PreviewWindow.setQueriesFtsPreview(filePath, row.resolvedRecord(), paged, paged ? Math.max(currentPreviewPage, 1) : 1, false, consumeScrollTarget());
       return;
@@ -2256,6 +2273,7 @@ public class FTSQueryCtrlr extends QuerySubCtrlr
     boolean paged = (pageOffsets != null) || getMediaType(filePath).toString().contains("pdf");
 
     currentPreviewPath = row.path();
+    releaseConvertedPipelineExceptFor(row.path());
 
     PreviewWindow.setQueriesFtsPreview(filePath, row.resolvedRecord(), paged, paged ? Math.max(currentPreviewPage, 1) : 1, matches != null, consumeScrollTarget());
 
@@ -2286,9 +2304,15 @@ public class FTSQueryCtrlr extends QuerySubCtrlr
    * failed hit status, which the pane degrades to an unhighlighted page-1
    * display; conversion failures themselves surface through the pane's
    * artifact side.
+   * <p>
+   * The pipeline replaces any earlier one, and holds its subscription to the
+   * conversion until it ends or is released; only the current pipeline
+   * delivers to the pane (see {@link #releaseConvertedPipelineExceptFor}).
    */
   private void launchConvertedHitPipeline(String indexPath, FilePath filePath, FullTextIndexer indexer)
   {
+    releaseConvertedPipelineExceptFor(null);
+
     String mimetypeStr = getMediaType(filePath).toString();
 
     CompletableFuture<FilePath> extractionFuture = PreviewWindow.subscribeExtraction(pvsQueriesTab, mimetypeStr, filePath);
@@ -2299,6 +2323,9 @@ public class FTSQueryCtrlr extends QuerySubCtrlr
       return;
     }
 
+    ConvertedHitPipeline pipeline = new ConvertedHitPipeline(indexPath, extractionFuture);
+    convertedPipeline = pipeline;
+
     HitSetService.QueryDescriptor query = hitSetService.query();
 
     hitSetService.execute(() ->
@@ -2308,10 +2335,11 @@ public class FTSQueryCtrlr extends QuerySubCtrlr
       try { convertedPath = extractionFuture.get(60, TimeUnit.SECONDS); }
       catch (Exception e)
       {
-        // Cancellation means this request was superseded, interruption means the
-        // executor is shutting down, and the no-office failure is a settings
-        // condition the artifact side already reports specifically; anything
-        // else is a real conversion failure worth recording.
+        // Cancellation means this pipeline was released or the previewer is
+        // shutting down, interruption means the executor is shutting down, and
+        // the no-office failure is a settings condition the artifact side
+        // already reports specifically; anything else is a real conversion
+        // failure worth recording.
 
         if   (((e instanceof CancellationException)
            ||  (e instanceof InterruptedException)
@@ -2319,7 +2347,13 @@ public class FTSQueryCtrlr extends QuerySubCtrlr
            ||  (e.getCause() instanceof NoOfficeInstallationException)) == false)
           logThrowable(e);
 
-        Platform.runLater(() -> PreviewWindow.updateQueriesFtsHitsFailed(filePath));
+        // A conversion that is still running (the wait timed out) is no longer
+        // waited for here; it runs on for anyone else showing the document, or
+        // into the preview cache
+
+        extractionFuture.cancel(true);
+
+        deliverIfCurrent(pipeline, () -> PreviewWindow.updateQueriesFtsHitsFailed(filePath));
         return;
       }
 
@@ -2334,11 +2368,11 @@ public class FTSQueryCtrlr extends QuerySubCtrlr
       catch (Throwable e)
       {
         logThrowable(e);
-        Platform.runLater(() -> PreviewWindow.updateQueriesFtsHitsFailed(filePath));
+        deliverIfCurrent(pipeline, () -> PreviewWindow.updateQueriesFtsHitsFailed(filePath));
         return;
       }
 
-      Platform.runLater(() ->
+      deliverIfCurrent(pipeline, () ->
       {
         if (hits == null)
         {
@@ -2360,6 +2394,45 @@ public class FTSQueryCtrlr extends QuerySubCtrlr
 
         PreviewWindow.updateQueriesFtsHitsPaged(filePath, hits.hitsJson(), hits.firstMatchPage());
       });
+    });
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /**
+   * Lets go of the converted-office hit pipeline unless it is the one for
+   * {@code indexPath} ({@code null}: whichever pipeline there is). Called
+   * wherever the pane stops wanting its results: another pipeline starting,
+   * the pane being given another file or cleared, this tab being left, a new
+   * search. Cancelling its subscription leaves the conversion to anyone else
+   * showing the document, or lets it run on into the preview cache, and wakes
+   * the hit service's worker thread if it was waiting for the conversion. The
+   * released pipeline delivers nothing more to the pane.
+   */
+  private void releaseConvertedPipelineExceptFor(String indexPath)
+  {
+    ConvertedHitPipeline pipeline = convertedPipeline;
+
+    if ((pipeline == null) || pipeline.indexPath().equals(indexPath)) return;
+
+    convertedPipeline = null;
+    pipeline.extraction().cancel(true);
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /** Runs a pipeline's delivery to the pane on the FX thread, unless the
+   *  pipeline has been released by then: a released pipeline's hits, failure
+   *  or alignment would be stale, and would consume a passage click stashed
+   *  for its successor. */
+  private void deliverIfCurrent(ConvertedHitPipeline pipeline, Runnable delivery)
+  {
+    Platform.runLater(() ->
+    {
+      if (convertedPipeline == pipeline)
+        delivery.run();
     });
   }
 
