@@ -67,9 +67,12 @@ import org.jodconverter.local.office.LocalOfficeManager;
  * </ul>
  * Completed sessions remain registered as an artifact cache, bounded by
  * {@link #CACHE_CAP}: least-recently-used unleased artifacts are evicted (and
- * their files deleted) when the cap is exceeded. A consumer that is displaying
- * an artifact holds a lease on its session ({@link ConversionSession#lease()})
- * so the file cannot be deleted out from under the viewer.
+ * their files deleted) when the cap is exceeded. A conversion whose consumers
+ * all leave while it is under way runs to the end, and its result joins the
+ * cache like any other; one still waiting in the queue is dropped. A consumer
+ * that is displaying an artifact holds a lease on its session
+ * ({@link ConversionSession#lease()}) so the file cannot be deleted out from
+ * under the viewer.
  * <p>
  * A session leaves the registry only after it has been retired (see
  * {@link ConversionSession}), and a retired session refuses subscribers.
@@ -316,22 +319,36 @@ final class DocumentArtifactService
 
   /**
    * Called via each session's {@code onAbandoned} hook when its last subscriber
-   * leaves. A COMPLETED session stays registered as a cache entry (evicted
-   * LRU). Anything else is retired, purged and cancelled, unless a subscriber
-   * has arrived since the last one left: then the session is no longer
-   * abandoned and is left alone.
+   * leaves. A conversion under way runs on, so that its result joins the cache
+   * and a consumer coming back to the document rejoins it; the worker settles
+   * the session when the conversion ends. A COMPLETED session stays registered
+   * as a cache entry (evicted LRU). Anything else is retired, purged and
+   * cancelled, unless a subscriber has arrived since the last one left: then
+   * the session is no longer abandoned and is left alone.
    */
   private static void sessionAbandoned(ArtifactKey key, ConversionSession session)
   {
-    if (session.retireIfUnsubscribedAndNotCompleted())
+    boolean retired;
+
+    synchronized (queueLock)
     {
-      removeSession(key, session);
+      if (session == convertingSession)
+        return;
 
-      // Removing it took it off the queue if it was waiting there; cancelling it
-      // makes the worker discard its result if its conversion is under way. No
-      // subscriber is left to notify.
+      // Taken off the queue in the same step as it is retired, so the worker
+      // cannot start converting it after all.
 
-      session.cancel(new CancellationException("All subscribers unsubscribed"));
+      retired = session.retireIfUnsubscribedAndNotCompleted();
+
+      if (retired)
+        queue.remove(session);
+    }
+
+    if (retired)
+    {
+      sessions.remove(key, session);
+
+      session.cancel(new CancellationException("All subscribers unsubscribed"));  // no subscriber is left to notify
       return;
     }
 
@@ -451,7 +468,8 @@ final class DocumentArtifactService
 //---------------------------------------------------------------------------
 
   /** The session currently being converted by the worker, if any. Written by
-   *  the worker under {@link #queueLock}; read by {@link #enqueue}. */
+   *  the worker under {@link #queueLock}; read under it by {@link #enqueue}
+   *  and {@link #sessionAbandoned}. */
   private static ConversionSession convertingSession = null;
 
 //---------------------------------------------------------------------------
@@ -541,6 +559,13 @@ final class DocumentArtifactService
               completedLru.add(session);
             }
           }
+
+          // Settles a session whose subscribers all left while it was converting
+          // (sessionAbandoned leaves those to this point): a result has just
+          // joined the cache, and a failure is dropped.
+
+          if (session.retireIfUnsubscribedAndNotCompleted())
+            removeSession(session.artifactKey(), session);
 
           trimCache();
         }

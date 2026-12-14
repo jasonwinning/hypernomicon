@@ -304,6 +304,91 @@ class DocumentArtifactServiceTest
 
 //---------------------------------------------------------------------------
 
+  @Test void conversionLeftUnderWayFinishesIntoTheCache() throws Exception
+  {
+    backend.convertStarted = new CountDownLatch(1);
+    backend.convertMayProceed = new CountDownLatch(1);
+
+    FilePath source = newSourceDoc("a.docx");
+    ConversionSession session = sessionFor(source);
+    CompletableFuture<FilePath> future = session.subscribeExtraction();
+
+    DocumentArtifactService.enqueue(session);
+
+    assertTrue(backend.convertStarted.await(10, TimeUnit.SECONDS));  // conversion under way
+
+    future.cancel(true);  // its only subscriber leaves
+
+    assertEquals(ConversionState.CONVERTING, session.state());
+    assertFalse(session.isRetired());
+    assertSame(session, sessionFor(source), "a conversion under way must stay registered");
+
+    backend.convertMayProceed.countDown();
+
+    awaitTrue(() -> session.state() == ConversionState.COMPLETED, "the conversion should have run to the end");
+
+    CompletableFuture<FilePath> later = session.subscribeExtraction();
+
+    assertTrue(later.isDone(), "the result should be served from the cache");
+    assertTrue(later.get().exists());
+    assertSame(session, sessionFor(source));
+  }
+
+//---------------------------------------------------------------------------
+
+  @Test void consumerComingBackRejoinsConversionUnderWay() throws Exception
+  {
+    backend.convertStarted = new CountDownLatch(1);
+    backend.convertMayProceed = new CountDownLatch(1);
+
+    FilePath source = newSourceDoc("a.docx");
+    ConversionSession session = sessionFor(source);
+    CompletableFuture<FilePath> leaving = session.subscribeExtraction();
+
+    DocumentArtifactService.enqueue(session);
+
+    assertTrue(backend.convertStarted.await(10, TimeUnit.SECONDS));  // conversion under way
+
+    leaving.cancel(true);
+
+    CompletableFuture<FilePath> returning = DocumentArtifactService.subscribeAndEnqueue(source, DOCX_MIME, ConversionSession::subscribeExtraction);
+
+    backend.convertMayProceed.countDown();
+
+    FilePath artifact = returning.get(10, TimeUnit.SECONDS);
+
+    assertEquals(session.convertedPath(), artifact, "the returning consumer should get the result of the conversion it rejoined");
+    assertEquals(List.of("a.docx"), backend.convertedSources, "the document should not be converted a second time");
+  }
+
+//---------------------------------------------------------------------------
+
+  @Test void failedConversionLeftUnderWayIsDropped() throws Exception
+  {
+    backend.convertStarted = new CountDownLatch(1);
+    backend.convertMayProceed = new CountDownLatch(1);
+    backend.conversionsToFail = 2;  // the first attempt and the retry
+
+    FilePath source = newSourceDoc("a.docx");
+    ConversionSession session = sessionFor(source);
+    CompletableFuture<FilePath> future = session.subscribeExtraction();
+
+    DocumentArtifactService.enqueue(session);
+
+    assertTrue(backend.convertStarted.await(10, TimeUnit.SECONDS));  // conversion under way
+
+    future.cancel(true);
+
+    backend.convertMayProceed.countDown();
+
+    awaitTrue(session::isRetired, "a failed conversion nobody is waiting for should be dropped");
+
+    assertEquals(ConversionState.FAILED, session.state());
+    assertNotSame(session, sessionFor(source));
+  }
+
+//---------------------------------------------------------------------------
+
   @Test void subscriptionRefusedByRetiredSessionGoesToFreshSession() throws Exception
   {
     FilePath source = newSourceDoc("a.docx");

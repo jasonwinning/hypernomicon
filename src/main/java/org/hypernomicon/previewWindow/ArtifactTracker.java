@@ -158,7 +158,8 @@ final class ArtifactTracker
 
       case CANCELLED  ->
       {
-        // Supersession or teardown; a new intent (or cleanup) is imminent
+        // Only at shutdown: otherwise a session is cancelled only when nothing is
+        // subscribed to it
       }
     }
 
