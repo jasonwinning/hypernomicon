@@ -574,11 +574,18 @@ public final class DesktopUtil
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
+  /**
+   * Adds the given number of distinct free ports to {@code ports}. Every socket used to find
+   * one stays open until all are found, so the system cannot hand out the same port twice.
+   */
   public static void findAvailablePorts(int numToFind, Collection<Integer> ports) throws IOException
   {
-    while (numToFind-- > 0) try (ServerSocket socket = new ServerSocket(0))
+    if (numToFind < 1) return;
+
+    try (ServerSocket socket = new ServerSocket(0))
     {
       ports.add(socket.getLocalPort());
+      findAvailablePorts(numToFind - 1, ports);
     }
   }
 
@@ -604,24 +611,25 @@ public final class DesktopUtil
 //---------------------------------------------------------------------------
 
   /**
-   * Builds an office manager that converts documents with one office process from the given
-   * installation, on a free port.
+   * Builds an office manager that converts documents with the given number of office
+   * processes from the given installation, each on its own free port. A conversion goes to
+   * whichever process is free, so as many conversions as there are processes can run at once.
    * <p>
-   * Its {@code start()} waits until the office process is ready, and throws if the process
+   * Its {@code start()} starts every process and waits until all are ready, and throws if one
    * cannot be started, so a missing or broken installation fails at once instead of after
    * the first conversion has waited for a process that never becomes ready.
    * <p>
-   * A conversion waits for a ready process as long as one start of the process may take (the
+   * A conversion waits for a ready process as long as one start of a process may take (the
    * process timeout), not the shorter default. Every start and restart makes the conversions
    * waiting for it wait, and on some macOS installations each new office process takes about
    * 35 seconds to accept its first connection.
    */
-  public static LocalOfficeManager newOfficeManager(String officeHome) throws IOException
+  public static LocalOfficeManager newOfficeManager(String officeHome, int processCount) throws IOException
   {
     List<Integer> ports = new ArrayList<>();
-    findAvailablePorts(1, ports);
+    findAvailablePorts(processCount, ports);
 
-    return LocalOfficeManager.builder().portNumbers(ports.getFirst())
+    return LocalOfficeManager.builder().portNumbers(ports.stream().mapToInt(Integer::intValue).toArray())
                                        .officeHome(officeHome)
                                        .startFailFast(true)
                                        .taskQueueTimeout(LocalOfficeManager.DEFAULT_PROCESS_TIMEOUT)

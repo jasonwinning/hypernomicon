@@ -236,6 +236,11 @@ class DocumentArtifactServiceTest
     assertTrue(backend.convertStarted.await(10, TimeUnit.SECONDS));  // first conversion under way
 
     DocumentArtifactService.enqueueForTesting(second);
+
+    // The second starts on the other office process; the third waits for one to be free
+
+    awaitTrue(() -> backend.convertedSources.size() == 2, "the second conversion should have started");
+
     DocumentArtifactService.enqueueForTesting(third);
 
     backend.convertMayProceed.countDown();
@@ -245,6 +250,42 @@ class DocumentArtifactServiceTest
     thirdFuture .get(10, TimeUnit.SECONDS);
 
     assertEquals(List.of("first.docx", "second.docx", "third.docx"), backend.convertedSources);
+  }
+
+//---------------------------------------------------------------------------
+
+  @Test void secondDocumentConvertsWhileFirstIsUnderWayAndThirdWaits() throws Exception
+  {
+    backend.convertStarted = new CountDownLatch(2);
+    backend.convertMayProceed = new CountDownLatch(1);
+
+    ConversionSession first  = sessionFor(newSourceDoc("first.docx")),
+                      second = sessionFor(newSourceDoc("second.docx")),
+                      third  = sessionFor(newSourceDoc("third.docx"));
+
+    CompletableFuture<FilePath> firstFuture  = first .subscribeExtraction(),
+                                secondFuture = second.subscribeExtraction(),
+                                thirdFuture  = third .subscribeExtraction();
+
+    DocumentArtifactService.enqueueForTesting(first);
+    DocumentArtifactService.enqueueForTesting(second);
+
+    assertTrue(backend.convertStarted.await(10, TimeUnit.SECONDS), "both documents should be converting at once, one per office process");
+
+    DocumentArtifactService.enqueueForTesting(third);
+
+    assertEquals(ConversionState.CONVERTING, first .state());
+    assertEquals(ConversionState.CONVERTING, second.state());
+    assertEquals(ConversionState.PENDING   , third .state(), "a third document should wait for an office process to be free");
+    assertEquals(2, backend.convertedSources.size());
+
+    backend.convertMayProceed.countDown();
+
+    firstFuture .get(10, TimeUnit.SECONDS);
+    secondFuture.get(10, TimeUnit.SECONDS);
+    thirdFuture .get(10, TimeUnit.SECONDS);
+
+    assertEquals("third.docx", backend.convertedSources.getLast());
   }
 
 //---------------------------------------------------------------------------
@@ -268,38 +309,43 @@ class DocumentArtifactServiceTest
 
   @Test void abandonedQueuedSessionIsCancelledAndNeverConverted() throws Exception
   {
-    backend.convertStarted = new CountDownLatch(1);
+    backend.convertStarted = new CountDownLatch(2);
     backend.convertMayProceed = new CountDownLatch(1);
 
-    FilePath secondSource = newSourceDoc("second.docx");
+    FilePath queuedSource = newSourceDoc("queued.docx");
 
     ConversionSession first  = sessionFor(newSourceDoc("first.docx")),
-                      second = sessionFor(secondSource),
-                      third  = sessionFor(newSourceDoc("third.docx"));
+                      second = sessionFor(newSourceDoc("second.docx")),
+                      queued = sessionFor(queuedSource),
+                      last   = sessionFor(newSourceDoc("last.docx"));
 
     CompletableFuture<FilePath> firstFuture  = first .subscribeExtraction(),
                                 secondFuture = second.subscribeExtraction(),
-                                thirdFuture  = third .subscribeExtraction();
+                                queuedFuture = queued.subscribeExtraction(),
+                                lastFuture   = last  .subscribeExtraction();
 
     DocumentArtifactService.enqueueForTesting(first);
-
-    assertTrue(backend.convertStarted.await(10, TimeUnit.SECONDS));  // first conversion under way
-
     DocumentArtifactService.enqueueForTesting(second);
-    DocumentArtifactService.enqueueForTesting(third);
 
-    secondFuture.cancel(true);  // its only subscriber leaves while it waits in the queue
+    assertTrue(backend.convertStarted.await(10, TimeUnit.SECONDS));  // both office processes busy
 
-    assertEquals(ConversionState.CANCELLED, second.state());
-    assertTrue(second.isRetired(), "an abandoned session must refuse new subscribers");
-    assertNotSame(second, sessionFor(secondSource), "an abandoned session must not be handed out again");
+    DocumentArtifactService.enqueueForTesting(queued);
+    DocumentArtifactService.enqueueForTesting(last);
+
+    queuedFuture.cancel(true);  // its only subscriber leaves while it waits in the queue
+
+    assertEquals(ConversionState.CANCELLED, queued.state());
+    assertTrue(queued.isRetired(), "an abandoned session must refuse new subscribers");
+    assertNotSame(queued, sessionFor(queuedSource), "an abandoned session must not be handed out again");
 
     backend.convertMayProceed.countDown();
 
-    firstFuture.get(10, TimeUnit.SECONDS);
-    thirdFuture.get(10, TimeUnit.SECONDS);
+    firstFuture .get(10, TimeUnit.SECONDS);
+    secondFuture.get(10, TimeUnit.SECONDS);
+    lastFuture  .get(10, TimeUnit.SECONDS);
 
-    assertEquals(List.of("first.docx", "third.docx"), backend.convertedSources);
+    assertEquals(3, backend.convertedSources.size());
+    assertFalse(backend.convertedSources.contains("queued.docx"));
   }
 
 //---------------------------------------------------------------------------
@@ -313,7 +359,7 @@ class DocumentArtifactServiceTest
     ConversionSession session = sessionFor(source);
     CompletableFuture<FilePath> future = session.subscribeExtraction();
 
-    DocumentArtifactService.enqueue(session);
+    DocumentArtifactService.enqueueForTesting(session);
 
     assertTrue(backend.convertStarted.await(10, TimeUnit.SECONDS));  // conversion under way
 
@@ -345,7 +391,7 @@ class DocumentArtifactServiceTest
     ConversionSession session = sessionFor(source);
     CompletableFuture<FilePath> leaving = session.subscribeExtraction();
 
-    DocumentArtifactService.enqueue(session);
+    DocumentArtifactService.enqueueForTesting(session);
 
     assertTrue(backend.convertStarted.await(10, TimeUnit.SECONDS));  // conversion under way
 
@@ -373,7 +419,7 @@ class DocumentArtifactServiceTest
     ConversionSession session = sessionFor(source);
     CompletableFuture<FilePath> future = session.subscribeExtraction();
 
-    DocumentArtifactService.enqueue(session);
+    DocumentArtifactService.enqueueForTesting(session);
 
     assertTrue(backend.convertStarted.await(10, TimeUnit.SECONDS));  // conversion under way
 
@@ -639,17 +685,20 @@ class DocumentArtifactServiceTest
 
   @Test void shutdownCancelsOutstandingSessions() throws Exception
   {
-    backend.convertStarted    = new CountDownLatch(1);
+    backend.convertStarted    = new CountDownLatch(2);
     backend.convertMayProceed = new CountDownLatch(1);
 
-    ConversionSession converting = sessionFor(newSourceDoc("converting.docx")),
-                      queued     = sessionFor(newSourceDoc("queued.docx"));
+    ConversionSession converting1 = sessionFor(newSourceDoc("converting1.docx")),
+                      converting2 = sessionFor(newSourceDoc("converting2.docx")),
+                      queued      = sessionFor(newSourceDoc("queued.docx"));
 
-    CompletableFuture<FilePath> convertingFuture = converting.subscribeExtraction(),
-                                queuedFuture     = queued    .subscribeExtraction();
+    CompletableFuture<FilePath> converting1Future = converting1.subscribeExtraction(),
+                                converting2Future = converting2.subscribeExtraction(),
+                                queuedFuture      = queued     .subscribeExtraction();
 
-    DocumentArtifactService.enqueueForTesting(converting);
-    assertTrue(backend.convertStarted.await(10, TimeUnit.SECONDS));
+    DocumentArtifactService.enqueueForTesting(converting1);
+    DocumentArtifactService.enqueueForTesting(converting2);
+    assertTrue(backend.convertStarted.await(10, TimeUnit.SECONDS));  // both office processes busy
     DocumentArtifactService.enqueueForTesting(queued);
 
     DocumentArtifactService.shutdown();
@@ -657,8 +706,9 @@ class DocumentArtifactServiceTest
 
     // CompletableFuture surfaces CancellationException unwrapped from get()
 
-    assertThrows(CancellationException.class, () -> convertingFuture.get(10, TimeUnit.SECONDS));
-    assertThrows(CancellationException.class, () -> queuedFuture    .get(10, TimeUnit.SECONDS));
+    assertThrows(CancellationException.class, () -> converting1Future.get(10, TimeUnit.SECONDS));
+    assertThrows(CancellationException.class, () -> converting2Future.get(10, TimeUnit.SECONDS));
+    assertThrows(CancellationException.class, () -> queuedFuture     .get(10, TimeUnit.SECONDS));
   }
 
 //---------------------------------------------------------------------------

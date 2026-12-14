@@ -80,9 +80,12 @@ import org.jodconverter.local.office.LocalOfficeManager;
  * looks the document up again when the session it found was retired before
  * the subscription could be made.
  * <p>
- * Threading: {@link #queueLock} guards only the queue and registry; the office
- * manager is confined to the worker thread and its startup never blocks
- * enqueuers. Session transitions are fired outside all service locks.
+ * Threading: {@link #queueLock} guards only the queue and registry. There is
+ * one conversion thread per office process ({@link #OFFICE_PROCESS_COUNT}), so
+ * a document can start converting while another is still under way; the
+ * threads take sessions from the queue in order and share one backend, whose
+ * startup never blocks enqueuers. Session transitions are fired outside all
+ * service locks.
  */
 final class DocumentArtifactService
 {
@@ -91,9 +94,11 @@ final class DocumentArtifactService
 //---------------------------------------------------------------------------
 
   /**
-   * Seam between the conversion worker and the office process, so contract
+   * Seam between the conversion threads and the office processes, so contract
    * tests can substitute a fake converter for JodConverter/LibreOffice.
-   * All methods except {@link #stop()} are called on the worker thread.
+   * All methods except {@link #stop()} are called on the conversion threads,
+   * which share one backend: two calls can run at once, and two calls to
+   * {@link #ensureRunning} must start the office processes only once.
    */
   interface ConverterBackend
   {
@@ -110,7 +115,8 @@ final class DocumentArtifactService
      *  determines the output format. */
     void convert(FilePath source, FilePath target) throws OfficeException;
 
-    /** Stop the office process. Callable from any thread. */
+    /** Stop the office processes. Callable from any thread, including while
+     *  {@link #ensureRunning} is starting them. */
     void stop();
   }
 
@@ -138,6 +144,12 @@ final class DocumentArtifactService
   /** Maximum number of terminal, unleased artifacts retained in the cache. */
   private static final int CACHE_CAP = 20;
 
+  /** Office processes kept running once the first conversion starts them, and
+   *  conversion threads, one per process. With two, a document can start
+   *  converting at once while another one, which may have been left, is still
+   *  under way. */
+  private static final int OFFICE_PROCESS_COUNT = 2;
+
   private static final Object queueLock = new Object();
 
   /** FIFO of sessions awaiting conversion. A session appears at most once. */
@@ -149,7 +161,10 @@ final class DocumentArtifactService
   /** Completed sessions in least-recently-used order (most recent last), for cache eviction. */
   private static final LinkedHashSet<ConversionSession> completedLru = new LinkedHashSet<>();
 
-  private static ConversionWorker worker = null;
+  /** The conversion threads, started together by the first enqueue, and the
+   *  backend they share; guarded by {@link #queueLock}. */
+  private static final List<ConversionWorker> workers = new ArrayList<>();
+  private static ConverterBackend backend = null;
 
   /** Production backend factory; tests substitute a fake via {@link #setBackendFactoryForTesting}. */
   private static Supplier<ConverterBackend> backendFactory = JodConverterBackend::new;
@@ -179,23 +194,23 @@ final class DocumentArtifactService
 //---------------------------------------------------------------------------
 
   /**
-   * Test-only: joins any prior worker thread and resets all service state so
-   * each test starts fresh. Call after {@link #shutdown()}.
+   * Test-only: joins any prior conversion threads and resets all service state
+   * so each test starts fresh. Call after {@link #shutdown()}.
    */
   static void resetForTesting()
   {
     assertThatThisIsUnitTestThread();
 
-    ConversionWorker priorWorker;
+    List<ConversionWorker> priorWorkers;
 
     synchronized (queueLock)
     {
-      priorWorker = worker;
+      priorWorkers = new ArrayList<>(workers);
       shutDown = true;
       queueLock.notifyAll();
     }
 
-    if (priorWorker != null)
+    for (ConversionWorker priorWorker : priorWorkers)
     {
       try { priorWorker.join(5000); }
       catch (InterruptedException e) { Thread.currentThread().interrupt(); }
@@ -214,8 +229,9 @@ final class DocumentArtifactService
     synchronized (queueLock)
     {
       shutDown = false;
-      worker = null;
-      convertingSession = null;
+      workers.clear();
+      backend = null;
+      convertingSessions.clear();
       queue.clear();
       completedLru.clear();
     }
@@ -332,7 +348,7 @@ final class DocumentArtifactService
 
     synchronized (queueLock)
     {
-      if (session == convertingSession)
+      if (convertingSessions.contains(session))
         return;
 
       // Taken off the queue in the same step as it is retired, so the worker
@@ -445,12 +461,12 @@ final class DocumentArtifactService
       {
         rejectedByShutdown = true;
       }
-      else if ((queue.contains(session) == false) && (session != convertingSession))
+      else if ((queue.contains(session) == false) && (convertingSessions.contains(session) == false))
       {
         queue.addLast(session);
 
-        if (worker == null)
-          (worker = new ConversionWorker()).start();
+        if (workers.isEmpty())
+          startWorkers();
 
         queueLock.notifyAll();
       }
@@ -467,31 +483,42 @@ final class DocumentArtifactService
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
-  /** The session currently being converted by the worker, if any. Written by
-   *  the worker under {@link #queueLock}; read under it by {@link #enqueue}
-   *  and {@link #sessionAbandoned}. */
-  private static ConversionSession convertingSession = null;
+  /** The sessions the conversion threads are converting, at most one per thread.
+   *  Written by the threads under {@link #queueLock}; read under it by
+   *  {@link #enqueue} and {@link #sessionAbandoned}. */
+  private static final Set<ConversionSession> convertingSessions = new HashSet<>();
 
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /** Creates the backend and starts the conversion threads that share it, one
+   *  per office process. Caller holds {@link #queueLock}. */
+  private static void startWorkers()
+  {
+    backend = backendFactory.get();
+
+    for (int threadNdx = 0; threadNdx < OFFICE_PROCESS_COUNT; threadNdx++)
+    {
+      ConversionWorker worker = new ConversionWorker(backend, threadNdx + 1);
+      workers.add(worker);
+      worker.start();
+    }
+  }
+
+//---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
   private static final class ConversionWorker extends HyperThread
   {
-    private final ConverterBackend backend = backendFactory.get();
+    private final ConverterBackend backend;
 
 //---------------------------------------------------------------------------
 
-    /** Stops the office process from outside the worker thread; called during
-     *  shutdown so an in-flight conversion is broken rather than waited out. */
-    private void stopOffice()
+    private ConversionWorker(ConverterBackend backend, int threadNum)
     {
-      backend.stop();
-    }
+      super("OfficePreview-" + threadNum);
 
-//---------------------------------------------------------------------------
-
-    private ConversionWorker()
-    {
-      super("OfficePreview");
+      this.backend = backend;
 
       setDaemon(false);
     }
@@ -516,7 +543,7 @@ final class DocumentArtifactService
             break;
 
           session = queue.pollFirst();
-          convertingSession = session;
+          convertingSessions.add(session);
         }
 
         try
@@ -525,11 +552,12 @@ final class DocumentArtifactService
         }
         catch (RuntimeException | Error e)
         {
-          // Keep this thread alive no matter what one conversion does. It is the only
-          // thread that drains the queue and the only thing that can move a session to a
-          // terminal state, so letting an unchecked throwable escape would strand this
-          // session and every session enqueued afterwards on their "generating" display,
-          // permanently, with no recovery short of restarting the application. The retry
+          // Keep this thread alive no matter what one conversion does. The conversion
+          // threads are the only threads that drain the queue and the only things that
+          // can move a session to a terminal state, so letting an unchecked throwable
+          // escape would strand this session on its "generating" display permanently,
+          // and, once every conversion thread was gone, every session enqueued
+          // afterwards, with no recovery short of restarting the application. The retry
           // loop in convert() only catches OfficeException, and JodConverter throws an
           // unchecked IllegalStateException when a conversion is submitted to an office
           // manager that is not running, as when it was stopped from another thread.
@@ -548,7 +576,7 @@ final class DocumentArtifactService
         {
           synchronized (queueLock)
           {
-            convertingSession = null;
+            convertingSessions.remove(session);
 
             // A session retired meanwhile (its artifact found missing) has already
             // been taken out of the cache bookkeeping, and must not come back into it.
@@ -688,21 +716,25 @@ final class DocumentArtifactService
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
-  /** Production {@link ConverterBackend}: JodConverter driving a LibreOffice
-   *  process. Manager/converter are written on the worker thread but read by
-   *  {@link #stop()} from the shutdown cleanup thread, hence volatile. */
+  /** Production {@link ConverterBackend}: JodConverter driving
+   *  {@link #OFFICE_PROCESS_COUNT} LibreOffice processes, a conversion going to
+   *  whichever is free. {@link #ensureRunning} is synchronized, so the processes
+   *  are started once when both conversion threads need them; {@link #stop()}
+   *  is not, so it can break a start in progress. The fields are written by the
+   *  thread that starts the processes and read by the other conversion thread
+   *  and by {@code stop()} from the shutdown cleanup thread, hence volatile. */
   private static final class JodConverterBackend implements ConverterBackend
   {
     private volatile LocalOfficeManager officeManager = null;
     private volatile LocalConverter officeConverter = null;
-    private String managerOfficePath = null;
+    private volatile String managerOfficePath = null;
 
     @Override public boolean needsStart(String officePath)
     {
       return (officeConverter == null) || (officePath.equals(managerOfficePath) == false);
     }
 
-    @Override public boolean ensureRunning(String officePath)
+    @Override public synchronized boolean ensureRunning(String officePath)
     {
       if (officePath.isBlank())
         return false;
@@ -717,7 +749,7 @@ final class DocumentArtifactService
 
         try
         {
-          officeManager = newOfficeManager(officePath);
+          officeManager = newOfficeManager(officePath, OFFICE_PROCESS_COUNT);
 
           officeManager.start();
 
@@ -740,7 +772,16 @@ final class DocumentArtifactService
 
     @Override public void convert(FilePath source, FilePath target) throws OfficeException
     {
-      officeConverter.convert(source.toFile()).to(target.toFile()).execute();  // JodConverter takes File
+      LocalConverter converter = officeConverter;
+
+      // None while the other conversion thread restarts the office processes for
+      // a changed installation path, or after a stop: fail like a conversion the
+      // office manager refused, so the caller's retry gets its chance
+
+      if (converter == null)
+        throw new OfficeException("The office converter is not running");
+
+      converter.convert(source.toFile()).to(target.toFile()).execute();  // JodConverter takes File
     }
 
     @Override public void stop()
@@ -828,13 +869,13 @@ final class DocumentArtifactService
 
   /**
    * Shuts the service down: fails queued sessions, cancels the registry,
-   * stops the office process on a background thread, and deletes this
+   * stops the office processes on a background thread, and deletes this
    * instance's artifact cache directory.
    */
   static void shutdown()
   {
     List<ConversionSession> toCancel;
-    ConversionWorker workerToStop;
+    ConverterBackend backendToStop;
 
     synchronized (queueLock)
     {
@@ -842,7 +883,7 @@ final class DocumentArtifactService
       queue.clear();
       completedLru.clear();
       toCancel = new ArrayList<>(sessions.values());
-      workerToStop = worker;
+      backendToStop = backend;
       queueLock.notifyAll();
     }
 
@@ -855,8 +896,8 @@ final class DocumentArtifactService
 
     cleanupThread = new HyperThread("OfficePreviewCleanup", () ->
     {
-      if (workerToStop != null)
-        workerToStop.stopOffice();  // breaks any in-flight conversion rather than waiting it out
+      if (backendToStop != null)
+        backendToStop.stop();  // breaks any in-flight conversions rather than waiting them out
 
       FilePath root = artifactRoot();
 

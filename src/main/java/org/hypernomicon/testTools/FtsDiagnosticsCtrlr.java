@@ -159,7 +159,7 @@ public class FtsDiagnosticsCtrlr implements TestConsoleTab
           return;
         }
 
-        LocalOfficeManager officeManager = newOfficeManager(officePath);
+        LocalOfficeManager officeManager = newOfficeManager(officePath, 1);
 
         officeManager.start();
 
