@@ -53,11 +53,13 @@ public final class ZoteroDate
                  part = null,
                  order = "";
 
-  private static String localeStr = null;
+  private static String requestedLocaleStr = null,  // Locale whose date formats are loaded, as passed in (e.g. "de-AT")
+                        localeStr = null,           // Key in dateFormats.json used for that locale (e.g. "de")
+                        country = "";               // Country part of requestedLocaleStr (e.g. "AT"); empty if it has none
 
   private static final Pattern rawDatePattern = Pattern.compile("^(.*?)\\b([0-9]{1,4})(?:([\\-\\/\\.\\u5e74])([0-9]{1,2}))?(?:([\\-\\/\\.\\u6708])([0-9]{1,4}))?((?:\\b|[^0-9]).*?)$", Pattern.UNICODE_CHARACTER_CLASS),
                                yearPattern = Pattern.compile("^(.*?)\\b((?:circa |around |about |c\\.? ?)?[0-9]{1,4}(?: ?B\\.? ?C\\.?(?: ?E\\.?)?| ?C\\.? ?E\\.?| ?A\\.? ?D\\.?)|[0-9]{3,4})([^A-Za-z0-9].*)?$", Pattern.CASE_INSENSITIVE),
-                               parsedDatePattern = Pattern.compile("^\\-?([0-9]{4})(?:\\-(0[1-9]|10|11|12))?(?:\\-(0[1-9]|[1-2][0-9]|30|31))?$");
+                               parsedDatePattern = Pattern.compile("^([0-9]{4})(?:\\-(0[1-9]|10|11|12)(?:\\-(0[1-9]|[1-2][0-9]|30|31))?)?$");
 
   private static Pattern monthPattern = null,
                          dayPattern = null;
@@ -84,7 +86,7 @@ public final class ZoteroDate
     if (strNullOrBlank(newLocale))
       return;
 
-    if (Objects.equal(newLocale, localeStr))
+    if (Objects.equal(newLocale, requestedLocaleStr))
       return;
 
     boolean english = newLocale.startsWith("en");
@@ -103,36 +105,38 @@ public final class ZoteroDate
       return;
     }
 
-    localeStr = newLocale;
+    int dashNdx = newLocale.indexOf('-');
 
-    // If no exact match, try first two characters ('de')
-    if (jObj.containsKey(localeStr) == false)
-      localeStr = safeSubstring(localeStr, 0, 2);
+    String language = (dashNdx < 0) ? newLocale : newLocale.substring(0, dashNdx),
+           key = newLocale;
 
-    // Try first two characters repeated ('de-DE')
-    if (jObj.containsKey(localeStr) == false)
-      localeStr = localeStr + '-' + localeStr.toUpperCase(Locale.ROOT);
+    // If no exact match, try the language alone ('de')
+    if (jObj.containsKey(key) == false)
+      key = language;
 
-    // Look for another localeStr with same first two characters
-    if (jObj.containsKey(localeStr) == false)
+    // Try the language repeated ('de-DE')
+    if (jObj.containsKey(key) == false)
+      key = language + '-' + language.toUpperCase(Locale.ROOT);
+
+    // Look for another locale with the same language
+    if (jObj.containsKey(key) == false)
     {
-      String finalLocale = localeStr;
-      String loc = findFirst(jObj.keySet(), str -> str.startsWith(finalLocale));
+      String loc = findFirst(jObj.keySet(), str -> str.startsWith(language + '-'));
 
       if (loc != null)
-        localeStr = loc;
+        key = loc;
     }
 
     // If all else fails, use English
-    if (jObj.containsKey(localeStr) == false)
+    if (jObj.containsKey(key) == false)
     {
-      localeStr = "en-US";
+      key = "en-US";
       english = true;
     }
 
     List<String> months = new ArrayList<>();
 
-    JsonObj jSubObj = jObj.getObj(localeStr);
+    JsonObj jSubObj = jObj.getObj(key);
 
     months.addAll(JsonArray.toStrArrayList(jSubObj.getArray("short")));
     months.addAll(JsonArray.toStrArrayList(jSubObj.getArray("long")));
@@ -145,14 +149,25 @@ public final class ZoteroDate
       months.addAll(JsonArray.toStrArrayList(jSubObj.getArray("long")));
     }
 
-    String monthsStr = String.join("|", months);
+    // Quoted because some month names contain regex characters (Hungarian "Jan.", Japanese "(1月)")
+
+    String monthsStr = String.join("|", months.stream().map(Pattern::quote).toList());
 
     monthPattern = Pattern.compile("(.*)(?:^|[^\\p{L}])(" + monthsStr + ")[^ ]*(?: (.*)$|$)", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE | Pattern.UNICODE_CHARACTER_CLASS);
+
+    dayPattern = Pattern.compile("\\b([0-9]{1,2})(?:" + daySuffixes(key) + ")?\\b(.*)", Pattern.CASE_INSENSITIVE);
 
     monthStrToInt.clear();
 
     for (int ndx = 0; ndx < months.size(); ndx++)
       monthStrToInt.put(months.get(ndx).toLowerCase(), ndx % 12);
+
+    // The day/month order of a numeric date follows the country the locale names, not the country of
+    // the dateFormats.json key used for it ("en-AU" gets an English key but writes the day first)
+
+    country = (dashNdx < 0) ? "" : newLocale.substring(dashNdx + 1);
+    localeStr = key;
+    requestedLocaleStr = newLocale;
   }
 
 //---------------------------------------------------------------------------
@@ -241,10 +256,12 @@ public final class ZoteroDate
 
   /**
    * Java implementation of Zotero's date parsing algorithm.
-   * <br>Based on strToDate algorithm in Zotero v6.0.37
+   * <br>Mostly follows strToDate algorithm in Zotero v10.0.10 with a few fixes
    * <br>
-   * <br>Note: The parsedDate property in the format=json meta object gives the full parsed date in YYYY-MM-DD form,
-   * so it is not necessary to use this algorithm to parse dates coming from Zotero.
+   * <br>Note: The parsedDate property in the format=json meta object gives the parsed date as YYYY-MM-DD, YYYY-MM
+   * or YYYY, depending on which parts the date has (see {@link #parsedDateStrToBibDate}). It never has a BC year,
+   * so the year of a date coming from Zotero is still read from the date's text with this algorithm
+   * (see {@link ZoteroItem#getDateFromJson()}).
    * <br>
    * <br>Converts a string to an object containing:<br>
    * <blockquote>
@@ -256,12 +273,13 @@ public final class ZoteroDate
    * </blockquote>
    *
    * @param string The input
-   * @param newLocaleStr Locale string to use, e.g. "en-US". It could also just have the language part, e.g. "en".
-   * @return A ZoteroDate object
+   * @param newLocaleStr Locale string to use, e.g. "en-US". It could also just have the language part, e.g. "en";
+   * the order of day and month in a numeric date follows its country part, and with none the day comes first.
+   * @return A ZoteroDate object, or null if the date formats could not be loaded
    */
   public static synchronized ZoteroDate fromUserStr(String string, String newLocaleStr)
   {
-    if ((newLocaleStr != null) && (newLocaleStr.equals(localeStr) == false))
+    if ((newLocaleStr != null) && (newLocaleStr.equals(requestedLocaleStr) == false))
       setLocale(newLocaleStr);
 
     if (strNullOrBlank(localeStr))
@@ -329,8 +347,6 @@ public final class ZoteroDate
       else
       {
         // local style date (middle or little endian)
-        String country = localeStr != null ? localeStr.substring(3) : "US";
-
         if ("US".equals(country)  ||  // The United States
             "FM".equals(country)  ||  // The Federated States of Micronesia
             "PW".equals(country)  ||  // Palau
@@ -365,7 +381,9 @@ public final class ZoteroDate
       boolean longYear = date.year.length() > 2;
 
       int yearInt = parseInt(date.year, -1);
-      date.year = yearInt < 1 ? null : String.valueOf(yearInt);
+
+      // A short year of 0 ("00") is a two-digit year like any other and gets its century below
+      date.year = ((yearInt < 0) || ((yearInt == 0) && longYear)) ? null : String.valueOf(yearInt);
 
       if (date.month != null)
       {
@@ -469,10 +487,6 @@ public final class ZoteroDate
     // DAY
     if (date.day == null)
     {
-      // compile day regular expression
-      if (dayPattern == null)
-        dayPattern = Pattern.compile("\\b([0-9]{1,2})(?:" + daySuffixes(localeStr) + ")?\\b(.*)", Pattern.CASE_INSENSITIVE);
-
       for (int i = 0; i < parts.size(); i++)
       {
         m = dayPattern.matcher(parts.get(i).partStr);
@@ -593,24 +607,31 @@ public final class ZoteroDate
   /**
    * This needs to work like strToISO in the Zotero code base
    * @param newDate The input
-   * @return A string formatted like YYYY-MM-DD or YYYY-MM or YYYY
+   * @return A string formatted like YYYY-MM-DD or YYYY-MM or YYYY, or an empty string if the date has no year
+   * or its year is outside 1 to 9999 (Zotero's parsed dates have no BC years)
    */
   static String bibDateToParsedDateStr(BibliographicDate newDate)
   {
     return bibDateToParsedDateStr(newDate, false);
   }
 
+  /**
+   * @param newDate The input
+   * @param alwaysTenChars If true, the result is always YYYY-MM-DD, with 00 for a missing month or day and
+   * the year without its sign, so a BC year reads as AD; only its month and day are meant to be read back
+   * @return See {@link #bibDateToParsedDateStr(BibliographicDate)}
+   */
   static String bibDateToParsedDateStr(BibliographicDate newDate, boolean alwaysTenChars)
   {
     String str = "";
 
-    if (newDate.year.numericValueWhereMinusOneEqualsOneBC() == 0)
+    int year = newDate.year.numericValueWhereMinusOneEqualsOneBC();
+
+    if (year == 0)
       return str;
 
-    int year = Math.abs(newDate.year.numericValueWhereMinusOneEqualsOneBC());
-
     if (alwaysTenChars)
-      return String.format("%04d",year) + '-' + String.format("%02d", newDate.month) + '-' + String.format("%02d", newDate.day);
+      return String.format("%04d", Math.abs(year)) + '-' + String.format("%02d", newDate.month) + '-' + String.format("%02d", newDate.day);
 
     if ((year < 1) || (year > 9999))  // Zotero cannot handle a negative year
       return str;
