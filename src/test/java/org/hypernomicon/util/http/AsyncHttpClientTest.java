@@ -18,6 +18,7 @@
 package org.hypernomicon.util.http;
 
 import static org.hypernomicon.Const.*;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.net.http.HttpRequest;

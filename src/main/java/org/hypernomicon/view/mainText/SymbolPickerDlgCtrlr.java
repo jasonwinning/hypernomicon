@@ -19,6 +19,7 @@ package org.hypernomicon.view.mainText;
 
 import org.hypernomicon.dialogs.base.NonmodalWindow;
 import org.hypernomicon.view.mainText.CharacterGrid.Symbol;
+
 import org.jsoup.parser.Parser;
 
 import com.google.common.collect.ImmutableList;

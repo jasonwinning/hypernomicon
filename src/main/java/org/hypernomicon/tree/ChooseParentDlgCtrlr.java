@@ -26,6 +26,7 @@ import java.util.Iterator;
 import java.util.Set;
 
 import org.controlsfx.control.BreadCrumbBar;
+
 import org.hypernomicon.dialogs.base.ModalDialog;
 import org.hypernomicon.model.records.*;
 

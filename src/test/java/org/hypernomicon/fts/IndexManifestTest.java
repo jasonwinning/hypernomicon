@@ -25,6 +25,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 import org.apache.lucene.util.Version;
+
 import org.hypernomicon.fts.IndexManifest.StaleScope;
 import org.hypernomicon.util.json.JsonObj;
 

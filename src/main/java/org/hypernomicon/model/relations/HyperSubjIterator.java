@@ -21,6 +21,7 @@ import java.util.Iterator;
 import java.util.NoSuchElementException;
 
 import org.hypernomicon.model.records.HDT_Record;
+
 import static org.hypernomicon.model.relations.HyperSubjList.*;
 
 //---------------------------------------------------------------------------

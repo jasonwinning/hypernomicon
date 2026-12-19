@@ -18,6 +18,7 @@
 package org.hypernomicon.view.mainText;
 
 import static org.hypernomicon.view.mainText.MainTextWrapper.*;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.awt.image.BufferedImage;

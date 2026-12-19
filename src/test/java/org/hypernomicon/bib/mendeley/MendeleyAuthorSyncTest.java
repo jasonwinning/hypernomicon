@@ -18,6 +18,7 @@
 package org.hypernomicon.bib.mendeley;
 
 import static org.junit.jupiter.api.Assertions.*;
+
 import static org.hypernomicon.bib.data.BibField.BibFieldEnum.*;
 import static org.hypernomicon.model.authors.Author.AuthorType.*;
 import static org.hypernomicon.model.records.RecordType.*;

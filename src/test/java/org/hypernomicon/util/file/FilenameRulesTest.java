@@ -24,6 +24,7 @@ import java.nio.file.*;
 import java.util.function.Function;
 
 import org.hypernomicon.util.file.FilenameRules.CaseFoldingMode;
+
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
 

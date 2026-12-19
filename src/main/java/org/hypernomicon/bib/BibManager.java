@@ -43,6 +43,7 @@ import java.util.stream.Stream;
 
 import org.controlsfx.control.textfield.CustomTextField;
 import org.controlsfx.control.textfield.TextFields;
+
 import org.hypernomicon.bib.BibEntry.BibEntryRelation;
 import org.hypernomicon.bib.BibEntry.RelatedBibEntry;
 import org.hypernomicon.bib.CollectionTree.BibCollectionType;

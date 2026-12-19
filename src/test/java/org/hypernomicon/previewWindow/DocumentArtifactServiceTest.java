@@ -18,6 +18,7 @@
 package org.hypernomicon.previewWindow;
 
 import static org.hypernomicon.util.TestUtil.*;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.io.IOException;

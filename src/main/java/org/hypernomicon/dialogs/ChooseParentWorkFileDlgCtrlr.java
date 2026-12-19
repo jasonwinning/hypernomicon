@@ -28,6 +28,7 @@ import org.hypernomicon.model.records.HDT_Work;
 import org.hypernomicon.model.records.HDT_WorkFile;
 import org.hypernomicon.view.wrappers.HyperTable;
 import org.hypernomicon.view.wrappers.HyperTableRow;
+
 import javafx.fxml.FXML;
 import javafx.scene.control.TableView;
 

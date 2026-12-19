@@ -19,6 +19,7 @@ package org.hypernomicon.fileManager;
 
 import static org.hypernomicon.fileManager.OverwriteResolver.Decision.*;
 import static org.hypernomicon.util.PopupDialog.DialogResult.*;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 import org.junit.jupiter.api.Test;

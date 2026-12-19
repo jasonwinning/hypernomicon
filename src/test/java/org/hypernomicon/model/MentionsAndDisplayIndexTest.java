@@ -29,6 +29,7 @@ import org.junit.jupiter.api.*;
 import static org.hypernomicon.model.records.RecordType.*;
 import static org.hypernomicon.util.Util.*;
 import static org.hypernomicon.view.mainText.MainTextUtil.*;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.util.List;

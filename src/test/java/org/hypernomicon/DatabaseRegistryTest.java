@@ -18,6 +18,7 @@
 package org.hypernomicon;
 
 import static org.hypernomicon.DatabaseRegistry.*;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.io.IOException;

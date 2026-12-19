@@ -18,6 +18,7 @@
 package org.hypernomicon.util;
 
 import static org.hypernomicon.util.MediaUtil.*;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.awt.image.BufferedImage;

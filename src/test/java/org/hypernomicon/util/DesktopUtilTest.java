@@ -18,11 +18,13 @@
 package org.hypernomicon.util;
 
 import static org.junit.jupiter.api.Assertions.*;
+
 import static org.hypernomicon.util.DesktopUtil.*;
 
 import java.net.URI;
 
 import org.hypernomicon.view.tabs.WorkTabCtrlr;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 

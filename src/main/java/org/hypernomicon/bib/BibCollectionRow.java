@@ -20,6 +20,7 @@ package org.hypernomicon.bib;
 import org.hypernomicon.bib.CollectionTree.BibCollectionType;
 
 import static org.hypernomicon.bib.CollectionTree.BibCollectionType.*;
+
 import javafx.scene.control.TreeItem;
 
 //---------------------------------------------------------------------------
