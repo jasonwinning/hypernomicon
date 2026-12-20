@@ -1036,6 +1036,47 @@ public final class StringUtil
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
+  /**
+   * Whether XML 1.0 allows the character in a document (the Char production of the XML 1.0
+   * specification). Control characters other than tab, line feed and carriage return are not allowed,
+   * nor are U+FFFE and U+FFFF, nor unpaired surrogates, which a String's {@code codePoints()} gives as
+   * code points of their own.
+   * @param codePoint the code point to check
+   * @return true if XML 1.0 allows the character, false otherwise
+   */
+  public static boolean isXmlChar(int codePoint)
+  {
+    return (codePoint == '\t') || (codePoint == '\n') || (codePoint == '\r') ||
+           ((codePoint >= 0x20   ) && (codePoint <= 0xD7FF  )) ||
+           ((codePoint >= 0xE000 ) && (codePoint <= 0xFFFD  )) ||
+           ((codePoint >= 0x10000) && (codePoint <= 0x10FFFF));
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /**
+   * Replaces each character XML 1.0 does not allow ({@link #isXmlChar}) with U+FFFD, the replacement
+   * character, so that the text can be written to an XML document. Guava's content escaper
+   * ({@code Util.xmlContentEscaper}) replaces control characters, U+FFFE and U+FFFF the same way, but
+   * leaves unpaired surrogates as they are.
+   * @param str the text
+   * @return the text itself if XML allows every character in it, otherwise a copy with the replacements
+   */
+  public static String replaceCharsXmlDisallows(String str)
+  {
+    if (str.codePoints().allMatch(StringUtil::isXmlChar)) return str;
+
+    StringBuilder sb = new StringBuilder(str.length());
+
+    str.codePoints().forEach(codePoint -> sb.appendCodePoint(isXmlChar(codePoint) ? codePoint : '\uFFFD'));
+
+    return sb.toString();
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
   private static final Pattern domainPattern = Pattern.compile("^[A-Za-z\\-]+(\\.[A-Za-z\\-]+)+/?$"),
                                pathPattern = Pattern.compile(".*/\\w.*"),
                                fileExtensionPattern = Pattern.compile(".*\\.[a-zA-Z].*"),

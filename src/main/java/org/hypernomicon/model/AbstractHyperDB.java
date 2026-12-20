@@ -1015,12 +1015,18 @@ public abstract class AbstractHyperDB
 
       settingsTmpPath.replaceFileAtomically(settingsFinalPath);
     }
-    catch (IOException | BackingStoreException e)
+    catch (Exception | AssertionError e)
     {
+      // Any failure, not only one to write: the record files have been replaced by now, so whatever went
+      // wrong, the temporary file goes and the save stands, with the record data saved. java.util.prefs
+      // reports a failure of its XML transformer as an AssertionError.
+
+      logThrowable(e);
+
       FileDeletion.ofFile(settingsTmpPath).nonInteractiveFailureOK().execute();
 
-      errorPopup("An error occurred while attempting to save database options to " + SETTINGS_FILE_NAME +
-                 ". Record data has been saved to XML files, however." + System.lineSeparator() + getThrowableMessage(e));
+      errorPopup("An error occurred while attempting to save database options to " + SETTINGS_FILE_NAME + '.' + System.lineSeparator() +
+                 "Record data has been saved to XML files, however." + System.lineSeparator() + getThrowableMessage(e));
 
       return true;
     }

@@ -1704,12 +1704,19 @@ public final class MainCtrlr
 
       db.prefs.put(PrefKey.RECORD_TYPE, Tag.getTypeTagStr(startingTypeForNextTime));
 
-      boolean watcherWasRunning = folderTreeWatcher.stop();
+      boolean watcherWasRunning = folderTreeWatcher.stop(), rv;
 
-      boolean rv = db.saveAllToPersistentStorage(favorites);
+      try
+      {
+        rv = db.saveAllToPersistentStorage(favorites);
+      }
+      finally
+      {
+        // Even if the save throws, so that a failure cannot leave the watcher stopped
 
-      if (restartWatcher && watcherWasRunning)
-        folderTreeWatcher.createNewWatcherAndStart();
+        if (restartWatcher && watcherWasRunning)
+          folderTreeWatcher.createNewWatcherAndStart();
+      }
 
       if (didSyncBib)
       {

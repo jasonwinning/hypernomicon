@@ -521,4 +521,60 @@ class StringUtilTest
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
+  // Characters XML 1.0 does not allow: control characters other than tab, line feed and carriage return
+  // (U+0000 included), U+FFFE, U+FFFF and unpaired surrogates, high and low. And characters near them
+  // that it does allow: tab, line feed, carriage return, DEL, NEL, U+FFFD and a surrogate pair.
+
+  private static final List<String> CHARS_XML_DISALLOWS = List.of("\u0000", "\u0002", "\u000B", "\u000C", "\u001F", "\uFFFE", "\uFFFF", "\uD800", "\uDC00"),
+                                    CHARS_XML_ALLOWS    = List.of("\t", "\n", "\r", "\u007F", "\u0085", "\uFFFD", "\uD83D\uDE00");
+
+  private static String charCodes(String str)
+  {
+    StringBuilder sb = new StringBuilder();
+    str.chars().forEach(ch -> sb.append(String.format("U+%04X ", ch)));
+    return sb.toString().strip();
+  }
+
+  @Test
+  void testReplaceCharsXmlDisallows_ReplacesEachWithReplacementChar()
+  {
+    for (String ch : CHARS_XML_DISALLOWS)
+      assertEquals("Alpha\uFFFDBravo", replaceCharsXmlDisallows("Alpha" + ch + "Bravo"), "Text holding " + charCodes(ch));
+  }
+
+  @Test
+  void testReplaceCharsXmlDisallows_ReturnsAllowedTextItself()
+  {
+    for (String ch : CHARS_XML_ALLOWS)
+    {
+      String text = "Alpha" + ch + "Bravo";
+      assertSame(text, replaceCharsXmlDisallows(text), "Text holding " + charCodes(ch));
+    }
+  }
+
+  @Test
+  void testReplaceCharsXmlDisallows_KeepsAllowedCharsAroundReplacements()
+  {
+    assertEquals("\uFFFDAlpha\uD83D\uDE00Bravo\uFFFD\uFFFD", replaceCharsXmlDisallows("\u0002Alpha\uD83D\uDE00Bravo\uDC00\uFFFF"));
+  }
+
+  @Test
+  void testIsXmlChar_RangeEdges()
+  {
+    assertFalse(isXmlChar(0x1F    ));
+    assertTrue (isXmlChar(0x20    ));
+    assertTrue (isXmlChar(0xD7FF  ));
+    assertFalse(isXmlChar(0xD800  ));
+    assertFalse(isXmlChar(0xDFFF  ));
+    assertTrue (isXmlChar(0xE000  ));
+    assertTrue (isXmlChar(0xFFFD  ));
+    assertFalse(isXmlChar(0xFFFE  ));
+    assertTrue (isXmlChar(0x10000 ));
+    assertTrue (isXmlChar(0x10FFFF));
+    assertFalse(isXmlChar(0x110000));
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
 }

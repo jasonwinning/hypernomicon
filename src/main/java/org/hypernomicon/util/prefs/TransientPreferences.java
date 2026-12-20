@@ -17,9 +17,11 @@
 
 package org.hypernomicon.util.prefs;
 
-import java.util.LinkedHashMap;
-import java.util.Map;
+import static org.hypernomicon.util.StringUtil.*;
+
+import java.util.*;
 import java.util.prefs.AbstractPreferences;
+import java.util.prefs.PreferenceChangeListener;
 
 //---------------------------------------------------------------------------
 
@@ -51,6 +53,56 @@ class TransientPreferences extends AbstractPreferences
 
   @Override protected void syncSpi             () { /* not used */ }
   @Override protected void flushSpi            () { /* not used */ }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /**
+   * Stores the value with each character that XML 1.0 does not allow replaced by U+FFFD, the
+   * replacement character ({@code StringUtil.replaceCharsXmlDisallows}). The settings are saved as XML,
+   * where such a character makes the save fail (a control character other than tab, line feed and
+   * carriage return, or an unpaired surrogate) or the saved file unreadable (U+FFFE and U+FFFF). Not
+   * every value comes from a text field, which drops control characters: a query favorite's record
+   * operand is saved with the record's name, and a name can come from an imported file or bibliographic
+   * entry.
+   * <p>
+   * The value's length is not limited. {@link AbstractPreferences#put} refuses a value longer than
+   * {@link #MAX_VALUE_LENGTH} characters, a limit for stores such as the Windows registry, but these
+   * settings are saved as XML, which has none, and a favorite's text operand is as long as whatever was
+   * pasted into it. So this stores the value itself, after the key checks AbstractPreferences makes,
+   * and fires no preference change events; {@link #addPreferenceChangeListener} is refused for that
+   * reason. Every other put method stores its value through this one.
+   */
+  @Override public void put(String key, String value)
+  {
+    Objects.requireNonNull(key);
+    Objects.requireNonNull(value);
+
+    if (key.length() > MAX_KEY_LENGTH)
+      throw new IllegalArgumentException("Key too long: " + key);
+
+    if (key.indexOf('\u0000') >= 0)
+      throw new IllegalArgumentException("Key contains code point U+0000");
+
+    synchronized (lock)
+    {
+      if (isRemoved())
+        throw new IllegalStateException("Node has been removed.");
+
+      putSpi(key, replaceCharsXmlDisallows(value));
+    }
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /**
+   * Refused, because {@link #put} fires no preference change events.
+   */
+  @Override public void addPreferenceChangeListener(PreferenceChangeListener pcl)
+  {
+    throw new UnsupportedOperationException("The database's settings do not report changes to listeners.");
+  }
 
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------

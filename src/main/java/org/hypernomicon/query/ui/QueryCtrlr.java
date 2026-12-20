@@ -1264,7 +1264,9 @@ public final class QueryCtrlr extends QuerySubCtrlr
    * expression combines its rows. It is added to the Favorites menu, and the database is saved, closed and
    * opened again, which reads the favorite back from the database's settings with each cell rebuilt from
    * its ID, record type and text. Reopening it must match every cell to a choice in the new row's own
-   * lists, or a row would select nothing.
+   * lists, or a row would select nothing. One of its operands is a work whose name holds a vertical tab, a
+   * character XML does not allow: the save must succeed, and the cell must come back with U+FFFD in its
+   * place, as the work's name does.
    * <p>
    * Last, a tab with four rows, combined by a custom expression naming the first and third, has its second
    * row removed through the row's "Remove this row" menu item. The numbers shown must then run from 1
@@ -1442,10 +1444,14 @@ public final class QueryCtrlr extends QuerySubCtrlr
       .thenRunAfterDelay(() -> assertRunFinds(reopenedTab[0], "The reopened favorite", alphaWork, bravoWork))
 
       // The second favorite: a tab with its rows and its custom expression, and the favorite added to the
-      // Favorites menu
+      // Favorites menu. The charlie work, its third row's operand, first gets a vertical tab in its name, as
+      // a title imported from a document with a line break in it can have. The favorite saves the name as
+      // that operand's text, so the save below writes the character to the database's settings.
 
       .thenRunAfterDelay(() ->
       {
+        charlieWork.setName(workPrefix + " charlie\u000Bsubtitle");
+
         reloadSourceTab[0] = openTestTab();
         reloadSourceTab[0].setUpTestRows(reloadedRows);
         reloadSourceTab[0].tfCustomLogic.setText(reloadedFavLogic);
@@ -1457,12 +1463,16 @@ public final class QueryCtrlr extends QuerySubCtrlr
 
         ui.mnuQueries.getItems().add(fav);
         savedFavCells.addAll(cellDescriptions(fav));
+
+        assertTrue(savedFavCells.stream().anyMatch(desc -> desc.indexOf('\u000B') >= 0), "No cell of the second favorite holds the charlie work's name with its vertical tab.");
       })
 
       // Save the database, close it and open it again. Opening a database that is not linked to a reference
       // manager asks whether to link one, unless the database is set not to ask; a transient database made
       // with a library type chosen but never linked asks every time. That question is expected when it is
-      // due and then cleared, so that the steps expecting no popup do not see it.
+      // due and then cleared, so that the steps expecting no popup do not see it. Before the change, the
+      // vertical tab made writing the database's settings fail after the record files were written, so the
+      // save reported an error.
 
       .thenRunAfterDelay(() ->
       {
@@ -1492,7 +1502,9 @@ public final class QueryCtrlr extends QuerySubCtrlr
           assertEquals(0, PopupRobot.getInvocationCount(), "Saving, closing and opening the database raised a popup: " + PopupRobot.getLastMessage());
       })
 
-      // The favorite read back from the database's settings has the cells it was saved with; reopen it
+      // The favorite read back from the database's settings has the cells it was saved with, except that
+      // U+FFFD stands for the vertical tab, as it does in the charlie work's name, read back from the record
+      // files, so the operand still names the work; reopen it
 
       .setDelayMS(2000)
 
@@ -1501,7 +1513,9 @@ public final class QueryCtrlr extends QuerySubCtrlr
         QueryFavorite fav = findFavorite(reloadedFavName);
 
         assertNotNull(fav, "The favorite is not in the Favorites menu after the database was opened again.");
-        assertEquals(savedFavCells, cellDescriptions(fav), "The favorite's cells read back from the database's settings differ from those it was saved with.");
+        assertEquals(savedFavCells.stream().map(desc -> desc.replace('\u000B', '\uFFFD')).toList(), cellDescriptions(fav),
+                     "The favorite's cells read back from the database's settings differ from those it was saved with.");
+        assertEquals(workPrefix + " charlie\uFFFDsubtitle", db.works.getByID(charlieID).name(), "The charlie work's name was not read back with U+FFFD for its vertical tab.");
         assertEquals(reloadedFavLogic, fav.customLogic, "The favorite's custom logic was not read back.");
 
         reloadedTab[0] = newTab(fav::fire);
