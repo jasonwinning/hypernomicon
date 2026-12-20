@@ -2056,6 +2056,14 @@ public final class MainCtrlr
       :
         "Are you sure you want to delete this record?";
 
+      if ((record instanceof HDT_Person person) && (person.works.isEmpty() == false))
+      {
+        int workCount = person.works.size();
+
+        msg = "This person is listed among the authors of " + workCount + (workCount == 1 ? " work" : " works") +
+              ".\nThe person's name will remain in " + (workCount == 1 ? "that" : "each") + " work's list of authors, without a person record.\n\n" + msg;
+      }
+
       String name = record.defaultChoiceText();
       if (name.isBlank() && isActiveRecord)
         name = activeTab().recordName();

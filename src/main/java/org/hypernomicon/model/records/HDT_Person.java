@@ -166,6 +166,11 @@ public class HDT_Person extends HDT_RecordWithMainText implements HDT_RecordWith
 
   @Override public void expire()
   {
+    // Each work this person is an author of keeps the person's name, as an author without a person
+    // record, so that deleting the record does not take the person out of the work's authors
+
+    works.forEach(work -> work.getAuthors().replacePersonWithName(this));
+
     while (investigations.isEmpty() == false)
       db.deleteRecord(investigations.getFirst());
 

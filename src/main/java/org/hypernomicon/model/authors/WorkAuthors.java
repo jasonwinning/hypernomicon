@@ -351,6 +351,33 @@ public class WorkAuthors extends RecordAuthors
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
+  /**
+   * Replaces a person who is one of this work's authors with an author who is only a name: the
+   * person's name, roles and in-file-name value, in the person's place among the authors. The person's
+   * expiry calls this, while the person's name and the relation's nested values for the person can
+   * still be read; pointer resolution then removes the person from the relation.
+   * @param person The person being deleted
+   */
+  public void replacePersonWithName(HDT_Person person)
+  {
+    if (containsPerson(person) == false) return;
+
+    if (allRecords)
+      initAuthorList();
+
+    for (int ndx = 0; ndx < authorList.size(); ndx++)
+    {
+      if (authorList.get(ndx).getPerson() == person)
+      {
+        authorList.set(ndx, new RecordAuthor(work, person.getName(), work.personRoles(person), work.personIsInFileName(person)));
+        return;
+      }
+    }
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
   public void setAll(BibAuthors bibAuthors)
   {
     clear();

@@ -332,6 +332,12 @@ public abstract class AbstractHyperDB
   public void addDeleteHandler(Consumer<HDT_Record> handler)                                { recordDeleteHandlers.add(handler); }
 
   /**
+   * Unregister a handler added with {@link #addDeleteHandler}. Only unit tests do this; the application
+   * keeps its delete handlers for the whole session.
+   */
+  void removeDeleteHandlerForTesting(Consumer<HDT_Record> handler)                          { assertThatThisIsUnitTestThread(); recordDeleteHandlers.remove(handler); }
+
+  /**
    * Register a handler that runs each time a record is modified ({@link HDT_Record#modifyNow})
    * while the database is online. Unlike delete handlers, these run synchronously on the thread
    * making the change, often while {@code globalLock} is held (the relation lists and pointers call
@@ -1787,19 +1793,23 @@ public abstract class AbstractHyperDB
 
     int recordID = record.getID();  // Save before expire() sets it to -1
 
-    globalLock.lock();
-
     try
     {
-      record.expire();
-    }
-    finally
-    {
-      globalLock.unlock();
-    }
+      // Inside the try whose finally clears deletionInProgress, so that a failure while expiring (a
+      // delete handler that throws, for instance) cannot leave the flag set; every later deletion would
+      // then only expire its record (the branch above) and leave it in its HyperCore.
 
-    try
-    {
+      globalLock.lock();
+
+      try
+      {
+        record.expire();
+      }
+      finally
+      {
+        globalLock.unlock();
+      }
+
       if (folderDeletionBypassEnabled && (record instanceof HDT_Folder folder))
       {
         // Folder deletions bypass resolvePointers because:

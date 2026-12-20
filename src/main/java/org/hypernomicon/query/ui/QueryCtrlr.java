@@ -25,6 +25,7 @@ import static org.hypernomicon.previewWindow.PreviewWindow.PreviewSource.*;
 import static org.hypernomicon.query.GeneralQueries.*;
 import static org.hypernomicon.query.Query.ItemOperator.*;
 import static org.hypernomicon.query.QueryType.*;
+import static org.hypernomicon.util.PopupDialog.DialogResult.*;
 import static org.hypernomicon.util.StringUtil.*;
 import static org.hypernomicon.util.UIUtil.*;
 import static org.hypernomicon.util.Util.*;
@@ -46,6 +47,8 @@ import org.hypernomicon.Const.PrefKey;
 import org.hypernomicon.Const.TablePrefKey;
 import org.hypernomicon.model.Exceptions.HyperDataException;
 import org.hypernomicon.model.Exceptions.CancelledTaskException;
+import org.hypernomicon.model.authors.Author.Roles;
+import org.hypernomicon.model.authors.RecordAuthor;
 import org.hypernomicon.model.items.PersonName;
 import org.hypernomicon.model.records.*;
 import org.hypernomicon.model.relations.RelationSet.RelationType;
@@ -1280,11 +1283,16 @@ public final class QueryCtrlr extends QuerySubCtrlr
    * earlier one changes, and which queries and operands are kept when the query type changes. Choosing an
    * operand's value must open the next operand's dropdown list, and clearing the value must open none.
    * <p>
-   * Last, the main window's search commands are started the way the user starts them: Enter in the search
+   * Then the main window's search commands are started the way the user starts them: Enter in the search
    * box for all records in each of its modes, the search button's two find commands with the box for all
    * records and with the box for works, and the Mentions button. Each must open a query tab with the right
    * row and results; a search for works by name that finds one work must go to it, and one that finds none
    * must close its tab, go back and say so, as the Mentions button must on a record nothing mentions.
+   * <p>
+   * Last, the main window's Delete command is given two people who are authors of works. Its confirmation
+   * must say how many works the person's name will remain in. Answering No must keep the person, and answering
+   * Yes must leave each of the person's works the name, as an author without a person record, with the role
+   * the person had in it.
    */
   public static void runTests()
   {
@@ -2130,6 +2138,61 @@ public final class QueryCtrlr extends QuerySubCtrlr
 
       .thenExpectLackOfPopupAfterDelay()
 
+      // The main window's Delete command on a person who is one of the authors of works. Its confirmation says
+      // how many works the person's name will remain in. Mike becomes an editor of the delta work too, so that he has
+      // two works, and a role in one of them. Answering No leaves him a person record and an author of both.
+
+      .thenRunAfterDelay(() ->
+      {
+        HDT_Work delta = db.works.getByID(deltaID);
+        HDT_Person person = db.persons.getByID(mikeID);
+
+        delta.getAuthors().add(person);
+        delta.setPersonRoles(person, Roles.EDITOR);
+
+        assertEquals("This person is listed among the authors of 2 works.\n" +
+                     "The person's name will remain in each work's list of authors, without a person record.\n\n" +
+                     "Are you sure you want to delete this record?", deletePersonWithConfirmation(person, false), "Wrong confirmation for deleting Mike.");
+
+        assertSame(person, db.persons.getByID(mikeID), "Answering No deleted Mike.");
+        assertTrue(db.works.getByID(charlieID).getAuthors().containsPerson(person), "Answering No took Mike out of the charlie work's authors.");
+        assertTrue(delta.getAuthors().containsPerson(person), "Answering No took Mike out of the delta work's authors.");
+      })
+
+      // Answering Yes deletes Mike, and each of his works keeps his name, as an author without a person record,
+      // with the role he had in it
+
+      .thenRunAfterDelay(() ->
+      {
+        HDT_Person person = db.persons.getByID(mikeID);
+        PersonName name = person.getName();
+
+        deletePersonWithConfirmation(person, true);
+
+        assertNull(db.persons.getByID(mikeID), "Answering Yes did not delete Mike.");
+
+        assertOnlyAuthorIsName(db.works.getByID(charlieID), "charlie", name, Roles.AUTHOR);
+        assertOnlyAuthorIsName(db.works.getByID(deltaID  ), "delta"  , name, Roles.EDITOR);
+      })
+
+      // For a person with one work, the confirmation says the name will remain in that work's list of authors
+
+      .thenRunAfterDelay(() ->
+      {
+        HDT_Person person = db.persons.getByID(limaID);
+        PersonName name = person.getName();
+
+        assertEquals("This person is listed among the authors of 1 work.\n" +
+                     "The person's name will remain in that work's list of authors, without a person record.\n\n" +
+                     "Are you sure you want to delete this record?", deletePersonWithConfirmation(person, true), "Wrong confirmation for deleting Lima.");
+
+        assertNull(db.persons.getByID(limaID), "Answering Yes did not delete Lima.");
+
+        assertOnlyAuthorIsName(db.works.getByID(bravoID), "bravo", name, Roles.AUTHOR);
+      })
+
+      .thenExpectLackOfPopupAfterDelay()
+
       .start();
   }
 
@@ -2436,6 +2499,56 @@ public final class QueryCtrlr extends QuerySubCtrlr
 
   /** Opens and selects a new query tab without filling in its rows: showSearch does that when doSearch is false. */
   private static QueryCtrlr openTestTab() { return newTab(() -> ui.showSearch(false, qtWorks, QUERY_WHERE_FIELD, null, null, null, "")); }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /**
+   * Deletes the person through the main window's Delete command, answering its confirmation Yes or No,
+   * asserts that the confirmation was the only popup, and returns its text below the record's type, name
+   * and ID.
+   */
+  private static String deletePersonWithConfirmation(HDT_Person person, boolean answerYes)
+  {
+    PopupRobot.clear();
+    PopupRobot.setDefaultResponse(answerYes ? mrYes : mrNo);
+
+    try
+    {
+      ui.deleteRecord(person, true);
+    }
+    finally
+    {
+      PopupRobot.setDefaultResponse(mrOk);
+    }
+
+    String message = PopupRobot.getLastMessage();
+
+    assertEquals(1, PopupRobot.getInvocationCount(), "Deleting a person should raise one popup, the confirmation; the last was: " + message);
+    assertEquals(AlertType.CONFIRMATION, PopupRobot.getLastType(), "The popup was not a confirmation: " + message);
+
+    PopupRobot.clear();
+
+    return message.substring(message.indexOf("\n\n") + 2);
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
+  /** Asserts that the work's one author is the name given, with no person record, in the roles given. */
+  private static void assertOnlyAuthorIsName(HDT_Work work, String workDesc, PersonName name, Roles roles)
+  {
+    List<RecordAuthor> authors = work.getAuthors().stream().toList();
+    String desc = "The " + workDesc + " work";
+
+    assertEquals(1, authors.size(), desc + " does not have one author.");
+
+    RecordAuthor author = authors.getFirst();
+
+    assertNull(author.getPerson(), desc + "'s author is still a person record.");
+    assertTrue(name.sameAsWritten(author.getName()), desc + "'s author is \"" + author.getName().getLastFirst() + "\", not \"" + name.getLastFirst() + "\".");
+    assertEquals(roles, author.getRoles(), desc + "'s author has the wrong roles.");
+  }
 
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------

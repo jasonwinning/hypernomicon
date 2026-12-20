@@ -21,8 +21,11 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import static org.hypernomicon.model.records.RecordType.*;
 
+import java.util.function.Consumer;
+
 import org.hypernomicon.model.records.*;
 import org.hypernomicon.model.unities.HDT_Hub;
+import org.hypernomicon.util.FxTestUtil;
 
 import org.junit.jupiter.api.*;
 
@@ -89,6 +92,50 @@ class DeleteTest
     assertTrue(subPosition.largerPositions.isEmpty());
 
     assertFalse(unitedNote.hasHub());
+  }
+
+//---------------------------------------------------------------------------
+
+  /**
+   * A deletion that fails while expiring its record (here, through a delete handler that throws)
+   * leaves no deletion in progress, so later deletions still remove their records from the database.
+   */
+  @Test
+  void failureWhileExpiringDoesNotBlockLaterDeletions()
+  {
+    FxTestUtil.initJfx();
+
+    HDT_Person failing = db.createNewBlankRecord(hdtPerson),
+               later   = db.createNewBlankRecord(hdtPerson);
+
+    int failingID = failing.getID(), laterID = later.getID();
+
+    Consumer<HDT_Record> handler = record ->
+    {
+      if (record == failing)
+        throw new IllegalStateException("Delete handler failure for testing");
+    };
+
+    db.addDeleteHandler(handler);
+
+    try
+    {
+      // On the FX thread, delete handlers run within the deletion, so the handler's exception reaches deleteRecord
+
+      FxTestUtil.runFxAndWait(() -> assertThrows(IllegalStateException.class, () -> db.deleteRecord(failing)));
+    }
+    finally
+    {
+      db.removeDeleteHandlerForTesting(handler);
+    }
+
+    assertFalse(db.isDeletionInProgress());
+
+    db.deleteRecord(later);
+    db.deleteRecord(failing);
+
+    assertNull(db.persons.getByID(laterID  ), "The later deletion should remove its record from the database");
+    assertNull(db.persons.getByID(failingID), "The record whose deletion failed should be deleted when asked again");
   }
 
 //---------------------------------------------------------------------------
