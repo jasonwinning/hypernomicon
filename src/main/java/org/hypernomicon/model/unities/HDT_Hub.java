@@ -115,7 +115,7 @@ public class HDT_Hub extends HDT_RecordWithMainText
 
   @Override public final void modifyNow()
   {
-    if (db.runningConversion || alreadyModifying) return;
+    if (alreadyModifying) return;
 
     super.modifyNow();
 

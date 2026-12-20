@@ -32,6 +32,7 @@ import static org.hypernomicon.view.mainText.MainTextUtil.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 
@@ -676,6 +677,59 @@ class MentionsAndDisplayIndexTest
         note.getHub().disuniteRecord(hdtNote);
 
       db.deleteRecord(note);
+      db.deleteRecord(term);
+    }
+  }
+
+//---------------------------------------------------------------------------
+
+  /**
+   * The flag that holds back new modified dates during a conversion holds back nothing else: a shared
+   * text changed under it still reaches the mentions index for every member of the unity.
+   */
+  @Test
+  void sharedTextChangedWithoutModifiedDatesUpdatesMentions() throws InterruptedException
+  {
+    HDT_Term term = HDT_Term.create(db.glossaries.getByID(1));
+    HDT_Debate debate = db.createNewBlankRecord(hdtDebate);
+    HDT_Note note = db.createNewBlankRecord(hdtNote);
+
+    try
+    {
+      assertDoesNotThrow(() -> term.setSearchKey("brimquist", false, false, true));  // No rebuild of the index, which would find the mention itself
+      assertDoesNotThrow(() -> HDT_Hub.uniteRecords(debate, note, "Quelmish."));
+
+      assertFalse(firstMentionsSecond(note, term, true), "The shared text does not mention the term yet");  // Also waits for any rebuild to finish
+
+      Instant debateBefore = debate.getModifiedDate(),
+              noteBefore   = note  .getModifiedDate();
+
+      Thread.sleep(5);  // So that a new time stamp would be later than the old one
+
+      db.runningConversion = true;
+
+      try
+      {
+        note.getMainText().setHtml("Quelmish, or brimquist.");
+      }
+      finally
+      {
+        db.runningConversion = false;
+      }
+
+      assertTrue(firstMentionsSecond(note  , term, true), "The note's shared text now mentions the term");
+      assertTrue(firstMentionsSecond(debate, term, true), "The debate's shared text now mentions the term");
+
+      assertEquals(noteBefore  , note  .getModifiedDate(), "The note got a new modified date during a conversion");
+      assertEquals(debateBefore, debate.getModifiedDate(), "The debate got a new modified date during a conversion");
+    }
+    finally
+    {
+      if (note.hasHub())
+        note.getHub().disuniteRecord(hdtNote);
+
+      db.deleteRecord(note);
+      db.deleteRecord(debate);
       db.deleteRecord(term);
     }
   }

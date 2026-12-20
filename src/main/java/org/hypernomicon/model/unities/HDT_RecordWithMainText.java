@@ -96,7 +96,7 @@ public abstract class HDT_RecordWithMainText extends HDT_RecordBase implements H
   {
     modifyNow();
 
-    if (db.runningConversion || alreadyModifying || (hasHub() == false)) return;
+    if (alreadyModifying || (hasHub() == false)) return;
 
     alreadyModifying = true;
 
