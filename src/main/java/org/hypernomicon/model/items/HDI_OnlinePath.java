@@ -228,4 +228,17 @@ public class HDI_OnlinePath extends HDI_OnlineBase<HDI_OfflinePath>
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
+  /**
+   * {@inheritDoc}
+   * <p>
+   * Only the path's folder is a record; the file name is text.
+   */
+  @Override public boolean resultIncludes(Tag tag, HDT_Record target)
+  {
+    return HyperPath.FOLDER_TAGS.contains(tag) && db.getObjectList(relType, recordWithPath, false).contains(target);
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
 }

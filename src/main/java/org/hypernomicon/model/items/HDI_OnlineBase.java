@@ -74,6 +74,18 @@ public abstract class HDI_OnlineBase<HDI_Derived extends HDI_OfflineBase> extend
 
   public abstract int getResultCount(Tag tag);
 
+  /**
+   * Whether the item's value for the tag includes the record, as {@link #getResultTextForTag} shows the
+   * value and {@link #getResultCount} counts it. The items of the fields whose value is records answer
+   * it: pointers to records, a path's folder and authors (only the authors who are person records can be
+   * included). Every other item answers false, including items whose records are shown as text, such as
+   * a description's display items.
+   * @param tag The tag naming the field
+   * @param target The record to look for; never null
+   * @return True if the value includes the record
+   */
+  public boolean resultIncludes(Tag tag, HDT_Record target) { return false; }
+
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 

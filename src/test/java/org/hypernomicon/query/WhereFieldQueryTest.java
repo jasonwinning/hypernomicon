@@ -103,7 +103,8 @@ class WhereFieldQueryTest
                  tango   = db.createNewBlankRecord(hdtMiscFile),
                  uniform = db.createNewBlankRecord(hdtMiscFile),
                  victor  = db.createNewBlankRecord(hdtMiscFile),
-                 whiskey = db.createNewBlankRecord(hdtMiscFile);
+                 whiskey = db.createNewBlankRecord(hdtMiscFile),
+                 xray    = db.createNewBlankRecord(hdtMiscFile);
 
     sierra.setName("Sierra file");
     sierra.setAnnotated(true);
@@ -116,6 +117,9 @@ class WhereFieldQueryTest
     victor .work.set(delta);            // A work with no authors
     whiskey.setName("Whiskey file");
     whiskey.setAuthors(List.of(mike));  // No work, so its authors are its own
+    xray   .setName("Xray file");
+    xray   .setAuthors(List.of(lima));  // An author of its own from before it had a work, which no longer counts
+    xray   .work.set(bravo);            // Its authors are its work's: Mike
 
     HDT_Argument yes   = db.createNewBlankRecord(hdtArgument),
                  no    = db.createNewBlankRecord(hdtArgument),
@@ -193,8 +197,12 @@ class WhereFieldQueryTest
 
     // A misc. file's authors: its work's when it has one, otherwise its own
 
-    addCase("Misc. files where Author is empty"             , qtFiles, tagAuthor, itemOpEmpty   , blankCell(), allExcept(hdtMiscFile, uniform, whiskey));
-    addCase("Misc. files where Author is not empty"         , qtFiles, tagAuthor, itemOpNotEmpty, blankCell(), Set.of(uniform, whiskey));
+    addCase("Misc. files where Author is or includes Mike"  , qtFiles, tagAuthor, itemOpEqualTo   , recordCell(mike)  , Set.of(whiskey, xray));
+    addCase("Misc. files where Author excludes Mike"        , qtFiles, tagAuthor, itemOpNotEqualTo, recordCell(mike)  , allExcept(hdtMiscFile, whiskey, xray));
+    addCase("Misc. files where Author is or includes Lima"  , qtFiles, tagAuthor, itemOpEqualTo   , recordCell(lima)  , Set.of());
+    addCase("Misc. files where Author contains \"quebec\""  , qtFiles, tagAuthor, itemOpContain   , textCell("quebec"), Set.of(whiskey, xray));
+    addCase("Misc. files where Author is empty"             , qtFiles, tagAuthor, itemOpEmpty     , blankCell()       , allExcept(hdtMiscFile, uniform, whiskey, xray));
+    addCase("Misc. files where Author is not empty"         , qtFiles, tagAuthor, itemOpNotEmpty  , blankCell()       , Set.of(uniform, whiskey, xray));
 
     // True or false
 

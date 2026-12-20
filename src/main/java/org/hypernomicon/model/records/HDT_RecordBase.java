@@ -685,6 +685,14 @@ public abstract class HDT_RecordBase implements HDT_Record
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
+  @Override public boolean resultIncludes(Tag tag, HDT_Record target)
+  {
+    return (target != null) && (isNameTag(tag) == false) && nullSwitch(items.get(tag), false, item -> item.resultIncludes(tag, target));
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
   /**
    * Set unstored ID=1 record creation instants to be the same as the DB
    * creation instant

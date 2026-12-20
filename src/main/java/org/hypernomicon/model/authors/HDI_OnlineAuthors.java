@@ -31,8 +31,7 @@ import org.hypernomicon.model.Exceptions.HDB_InternalError;
 import org.hypernomicon.model.Exceptions.RelationCycleException;
 import org.hypernomicon.model.authors.HDI_OfflineAuthors.OfflineAuthor;
 import org.hypernomicon.model.items.*;
-import org.hypernomicon.model.records.HDT_Person;
-import org.hypernomicon.model.records.HDT_RecordWithAuthors;
+import org.hypernomicon.model.records.*;
 import org.hypernomicon.model.relations.NestedValue;
 
 //---------------------------------------------------------------------------
@@ -55,6 +54,14 @@ public class HDI_OnlineAuthors extends HDI_OnlineBase<HDI_OfflineAuthors>
   @Override public void expire()                                   { getAuthors().expire(); }
   @Override public void resolvePointers() throws HDB_InternalError { getAuthors().resolvePointers(); }
   @Override public int getResultCount(Tag tag)                     { return getAuthors().size(); }
+
+  /**
+   * {@inheritDoc}
+   * <p>
+   * The authors are the record's, which for a misc. file attached to a work are the work's, not the ones
+   * in its own author relation.
+   */
+  @Override public boolean resultIncludes(Tag tag, HDT_Record target) { return (target instanceof HDT_Person person) && getAuthors().containsPerson(person); }
 
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------

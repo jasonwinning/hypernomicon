@@ -145,6 +145,14 @@ public class HDI_OnlinePointerSingle extends HDI_OnlineBase<HDI_OfflinePointerSi
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
+  @Override public boolean resultIncludes(Tag tag, HDT_Record target)
+  {
+    return db.getObjectList(relType, record, false).contains(target);
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
   @Override public void getToOfflineValue(HDI_OfflinePointerSingle val, Tag tag)
   {
     HyperObjList<HDT_Record, HDT_Record> objList = db.getObjectList(relType, record, false);

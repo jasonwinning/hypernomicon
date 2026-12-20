@@ -156,6 +156,14 @@ public class HDI_OnlinePointerMulti extends HDI_OnlineBase<HDI_OfflinePointerMul
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
+  @Override public boolean resultIncludes(Tag tag, HDT_Record target)
+  {
+    return db.getObjectList(relType, record, false).contains(target);
+  }
+
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+
   public static String recordStreamResultText(RecordType objType, Stream<HDT_Record> stream, boolean limitTo20Items)
   {
     Function<? super HDT_Record, String> strFunction = objType == RecordType.hdtWork ? HDT_Record::defaultChoiceText : HDT_Record::defaultCellText;

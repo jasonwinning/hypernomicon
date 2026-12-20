@@ -253,16 +253,7 @@ class QueryWhereField extends RecordQuery
       @Override public boolean evaluate(HDT_Record record, HyperTableRow row, HyperTableCell op1, HyperTableCell op2, HyperTableCell op3)
       {
         if (objType != hdtNone)
-        {
-          HDI_Schema schema = record.getSchema(tag);
-          if (schema == null) return false;
-
-          for (HDT_Record objRecord : db.getObjectList(schema.relType(), record, true))
-            if ((objRecord.getID() == getCellID(op3)) && (objRecord.getType() == getCellType(op3)))
-              return operator == itemOpEqualTo;
-
-          return operator == itemOpNotEqualTo;
-        }
+          return record.resultIncludes(tag, HyperTableCell.getRecord(op3)) == (operator == itemOpEqualTo);
 
         String tagStrVal = record.resultTextForTag(tag, false, true);
 

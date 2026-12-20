@@ -64,6 +64,15 @@ public interface HDT_Record
   int resultCount(Tag tag);
 
   /**
+   * Whether the value of the field the tag names includes the target record, as
+   * {@link #resultTextForTag resultTextForTag} shows the value and {@link #resultCount resultCount} counts
+   * it: one of the records the field points to, its path's folder, or one of its authors who is a person
+   * record. A misc. file attached to a work answers with the work's authors. False for a null target, a
+   * field whose value is not records, and a field this record does not have.
+   */
+  boolean resultIncludes(Tag tag, HDT_Record target);
+
+  /**
    * Whether this record has the field the tag names: its name, or an item of its record type. For any
    * other tag, {@link #resultTextForTag resultTextForTag} gives empty text and {@link #resultCount resultCount} -1.
    */
