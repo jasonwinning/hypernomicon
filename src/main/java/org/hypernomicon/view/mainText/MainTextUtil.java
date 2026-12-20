@@ -827,17 +827,31 @@ public final class MainTextUtil
 //---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 
+  /**
+   * The HTML for a description stored as plain text. The text is escaped, so that text in angle brackets,
+   * such as an email address, shows as typed instead of being read as a tag; the editor would save such
+   * a tag as an element, and its text would no longer show.
+   */
   private static String convertPlainMainTextToHtml(String input)
   {
-    input = trimLines(input).replace("\t", "<span class=\"Apple-tab-span\" style=\"white-space:pre\"> </span>");
+    String bodyHtml;
 
-    while (input.contains("\n\n"))
-      input = input.replace("\n\n", "\n<br>\n");
+    if (input.isEmpty())
+      bodyHtml = "<br>";
+    else
+    {
+      bodyHtml = trimLines(htmlEscaper.escape(input)).replace("\t", "<span class=\"Apple-tab-span\" style=\"white-space:pre\"> </span>");
+
+      while (bodyHtml.contains("\n\n"))
+        bodyHtml = bodyHtml.replace("\n\n", "\n<br>\n");
+
+      bodyHtml = bodyHtml.replace("\n", "</p><p>");
+    }
 
     return "<html dir=\"ltr\"><head>" +
            styleTag() +
            "</head><body contenteditable=\"true\"><p>" +
-           input.replace("\n", "</p><p>") +
+           bodyHtml +
            "</p></body></html>";
   }
 
@@ -930,7 +944,7 @@ public final class MainTextUtil
   private static String prepHtmlForDisplay(String str, boolean forEditor)
   {
     if (str.contains("</html>") == false)
-      return convertPlainMainTextToHtml(str.isEmpty() ? "<br>" : str);
+      return convertPlainMainTextToHtml(str);
 
     if (forEditor)
       return str;
